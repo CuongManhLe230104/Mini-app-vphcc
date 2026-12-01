@@ -63,16 +63,10 @@ const QUICK_SERVICES = [
     action: "feedback",
   },
   {
-    label: "Hotline",
+    label: "Liên hệ",
     icon: "zi-call",
     color: "bg-red-50 text-red-600",
-    action: "hotline",
-  },
-  {
-    label: "OA Zalo",
-    icon: "zi-chat",
-    color: "bg-sky-50 text-sky-600",
-    action: "oa",
+    action: "contact",
   },
   {
     label: "Gửi góp ý",
@@ -107,7 +101,7 @@ function PostTypeBadge({ type }) {
 function HomePage() {
   const navigate = useNavigate();
   const runZaloAction = useZaloAction();
-  const [showHotlineModal, setShowHotlineModal] = useState(false);
+  const [showContactModal, setShowContactModal] = useState(false);
   const centerResource = useApiResource("/center");
   const centerInfo = centerResource.data || {};
   const postsResource = useApiResource("/posts?limit=3");
@@ -116,11 +110,8 @@ function HomePage() {
 
   function handleQuickService(svc) {
     if (svc.action === "nav") navigate(svc.to);
-    else if (svc.action === "hotline") setShowHotlineModal(true);
+    else if (svc.action === "contact") setShowContactModal(true);
     else if (svc.action === "feedback") runZaloAction(() => openServicePortal(FEEDBACK_PORTAL_URL));
-    else if (svc.action === "oa") {
-      runZaloAction(() => openZaloChat(centerInfo.oaId));
-    }
   }
 
   return (
@@ -318,11 +309,11 @@ function HomePage() {
         </Box>
       </div>
 
-      {/* Hộp chọn gọi 1 trong 2 số Hotline của Trung tâm */}
-      {showHotlineModal && (
+      {/* Hộp chọn phương thức liên hệ: 2 số Hotline & Zalo OA Trung tâm */}
+      {showContactModal && (
         <div
           className="fixed inset-0 z-[100] bg-black/50 flex items-center justify-center p-5"
-          onClick={() => setShowHotlineModal(false)}
+          onClick={() => setShowContactModal(false)}
         >
           <div
             className="w-full max-w-sm bg-white rounded-2xl p-5 space-y-3 shadow-xl"
@@ -330,12 +321,12 @@ function HomePage() {
           >
             <div className="flex items-center justify-between">
               <Text className="text-gray-900 font-bold text-lg">
-                Hotline
+                Liên hệ Trung tâm
               </Text>
               <button
                 type="button"
                 className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center text-gray-600"
-                onClick={() => setShowHotlineModal(false)}
+                onClick={() => setShowContactModal(false)}
               >
                 <Icon icon="zi-close" size={18} />
               </button>
@@ -349,7 +340,7 @@ function HomePage() {
                   className="w-full p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 flex items-center justify-between gap-3 text-left active:opacity-75"
                   style={{ minHeight: 54 }}
                   onClick={() => {
-                    setShowHotlineModal(false);
+                    setShowContactModal(false);
                     runZaloAction(() => callHotline(item.number));
                   }}
                 >
@@ -367,6 +358,29 @@ function HomePage() {
                   </div>
                 </button>
               ))}
+
+              <button
+                type="button"
+                className="w-full p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 flex items-center justify-between gap-3 text-left active:opacity-75"
+                style={{ minHeight: 54 }}
+                onClick={() => {
+                  setShowContactModal(false);
+                  runZaloAction(() => openZaloChat(centerInfo.oaId));
+                }}
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center flex-shrink-0">
+                    <Icon icon="zi-chat" size={20} />
+                  </div>
+                  <Text className="text-gray-900 font-bold text-base">
+                    Zalo OA Trung tâm
+                  </Text>
+                </div>
+                <div className="px-3 py-1.5 bg-blue-600 text-white text-xs font-semibold rounded-lg flex items-center gap-1">
+                  <Icon icon="zi-chat" size={14} />
+                  <span>Nhắn tin</span>
+                </div>
+              </button>
             </div>
           </div>
         </div>
