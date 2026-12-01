@@ -41,9 +41,37 @@ async function bootstrap() {
     next();
   });
 
-  // Cho phép mọi Origin từ Zalo WebView (zdn.vn, zadn.vn, zalo.me, zaloplatforms.com, null, localhost...)
+  // Kiểm soát CORS: cho phép các origin khai báo trong CORS_ORIGIN, domain Zalo Mini App WebView và domain *.ttpvhcc.pro.vn
+  const isProd = config.get<string>('NODE_ENV', 'development') === 'production';
+  const configuredOrigins = new Set(
+    config
+      .get<string>('CORS_ORIGIN', '')
+      .split(',')
+      .map(s => s.trim().replace(/\/$/, ''))
+      .filter(Boolean),
+  );
+
+  const isAllowedOrigin = (origin?: string): boolean => {
+    if (!origin || origin === 'null') return true;
+    const normalized = origin.replace(/\/$/, '');
+    if (configuredOrigins.has(normalized)) return true;
+    if (/^https:\/\/([a-z0-9-]+\.)?(zdn\.vn|zadn\.vn|zalo\.me|zaloplatforms\.com|ttpvhcc\.pro\.vn)$/i.test(normalized)) {
+      return true;
+    }
+    if (!isProd && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized)) {
+      return true;
+    }
+    return false;
+  };
+
   app.enableCors({
-    origin: true,
+    origin: (origin, callback) => {
+      if (isAllowedOrigin(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
     credentials: true,
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'ngrok-skip-browser-warning', 'Idempotency-Key'],

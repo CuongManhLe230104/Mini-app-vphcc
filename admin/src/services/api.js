@@ -3,7 +3,16 @@
  * Tất cả fetch đi qua đây — không gọi fetch trực tiếp trong component
  */
 
-const BASE = "/api/v1";
+const BASE = (import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
+
+/** Ghép đường dẫn ảnh đã tải lên theo origin của API (hỗ trợ cả khi Admin chạy khác domain với Backend). */
+export function resolveMediaUrl(value) {
+  if (!value || typeof value !== "string") return "";
+  if (/^https?:\/\//i.test(value)) return value;
+  if (!value.startsWith("/")) return value;
+  const origin = typeof location !== "undefined" ? location.origin : "http://localhost";
+  return new URL(value, new URL(BASE, origin)).href;
+}
 
 function getToken() {
   return localStorage.getItem("admin_token");
