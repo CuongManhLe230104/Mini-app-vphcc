@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { api } from "../services/api";
+import { api, resolveMediaUrl } from "../services/api";
 import { useToast } from "../contexts/ToastContext";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -126,7 +126,7 @@ function PostFormModal({ item, onClose, onSaved }) {
                 {imageError && <p role="alert" style={{ color: "#b91c1c" }}>{imageError}</p>}
                 {form.thumbnail && (
                   <div style={{ marginTop: 12 }}>
-                    <img src={form.thumbnail} alt="Ảnh đại diện đang chọn" style={{ width: "100%", maxHeight: 240, objectFit: "contain", borderRadius: 8 }} />
+                    <img src={resolveMediaUrl(form.thumbnail)} alt="Ảnh đại diện đang chọn" style={{ width: "100%", maxHeight: 240, objectFit: "contain", borderRadius: 8 }} />
                     <button type="button" className="btn btn-ghost" disabled={uploading || saving}
                       onClick={() => { setForm(p => ({ ...p, thumbnail: "" })); setImageError(""); }}>Gỡ ảnh khỏi bài</button>
                   </div>
@@ -355,7 +355,7 @@ export default function PostsPage() {
             <p>Loại: {(modal.item.revision || modal.item).type} · Nổi bật: {(modal.item.revision || modal.item).isHighlighted ? "Có" : "Không"}</p>
             <p>Nhãn: {((modal.item.revision || modal.item).tags || []).join(", ")}</p>
             {(modal.item.revision || modal.item).thumbnail && <img
-              src={(modal.item.revision || modal.item).thumbnail} alt="Ảnh đại diện chờ duyệt"
+              src={resolveMediaUrl((modal.item.revision || modal.item).thumbnail)} alt="Ảnh đại diện chờ duyệt"
               style={{ maxWidth: "100%", maxHeight: 300, objectFit: "contain" }} />}
             <p>Video: {(modal.item.revision || modal.item).videoUrl || "Không có"}</p>
             {modal.item.revision && <details><summary>Bản đang công khai</summary><h3>{modal.item.title}</h3><div style={{ whiteSpace: "pre-wrap" }}>{modal.item.content}</div></details>}

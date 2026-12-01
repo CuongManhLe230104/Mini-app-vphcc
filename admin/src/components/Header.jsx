@@ -12,6 +12,9 @@ const PAGE_TITLES = {
   "/audit":       "Nhật ký thao tác",
 };
 
+const MINI_APP_URL =
+  import.meta.env.VITE_MINI_APP_URL || "https://zalo.me/s/3708226520121857707/";
+
 export default function Header() {
   const { pathname } = useLocation();
   const title = PAGE_TITLES[pathname] ?? "Quản trị";
@@ -31,7 +34,7 @@ export default function Header() {
             {todayText}
           </span>
           <a
-            href="http://localhost:3000"
+            href={MINI_APP_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="btn btn-ghost btn-sm"
