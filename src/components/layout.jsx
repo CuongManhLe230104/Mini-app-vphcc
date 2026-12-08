@@ -1,3 +1,4 @@
+import { Suspense, lazy } from "react";
 import FaqsPage from "../pages/faqs";
 import { getSystemInfo } from "zmp-sdk";
 import {
@@ -20,6 +21,10 @@ import AccountPage from "../pages/account";
 import QueuePage from "../pages/queue";
 import FeedbackPage from "../pages/feedback";
 
+const EformsPage = lazy(() => import("../pages/eforms"));
+const EformDetailPage = lazy(() => import("../pages/eform-detail"));
+const pageFallback = <div className="p-6 text-center text-base text-gray-500">Đang tải…</div>;
+
 const Layout = () => {
   return (
     <App theme={getSystemInfo().zaloTheme}>
@@ -28,6 +33,8 @@ const Layout = () => {
           <AnimationRoutes>
             <Route path="/" element={<HomePage />} />
             <Route path="/queue" element={<QueuePage />} />
+            <Route path="/eforms" element={<Suspense fallback={pageFallback}><EformsPage /></Suspense>} />
+            <Route path="/eforms/:stt" element={<Suspense fallback={pageFallback}><EformDetailPage /></Suspense>} />
             <Route path="/feedback" element={<FeedbackPage />} />
             <Route path="/procedures" element={<ProceduresPage />} />
             <Route path="/procedures/:id" element={<ProcedureDetailPage />} />
