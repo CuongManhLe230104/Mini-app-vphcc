@@ -13,7 +13,39 @@
   cursor: pointer;
 }
 
-/* ZaUI Header is fixed; reserve its height and Zalo safe area. */
+/* Đẩy nội dung trang xuống dưới ZaUI Header cố định */
 .page-with-header {
   padding-top: calc(var(--zaui-safe-area-inset-top, 0px) + 44px);
+}
+
+.eform-modal-footer {
+  padding-bottom: calc(var(--zaui-safe-area-inset-bottom, 0px) + 12px);
+}
+
+.eform-modal-shell {
+  overflow: hidden;
+}
+
+.eform-modal-body {
+  min-height: 0;
+}
+
+/* Màn hình điện thoại thấp (xoay ngang hoặc khi bàn phím ảo mở): cho phép cuộn cả hộp thoại để không che khuất nút thao tác */
+@media (max-height: 520px) {
+  .eform-modal-shell {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .eform-modal-form {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .eform-modal-body {
+    flex: 0 0 auto;
+    min-height: 150px;
+    max-height: 220px;
+  }
 }

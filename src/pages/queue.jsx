@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Box, Header, Icon, Page, Text, useSnackbar } from "zmp-ui";
+import MockModeBanner from "../components/mock-mode-banner";
 import RemoteState from "../components/remote-state";
 import { useApiResource } from "../components/use-api-resource";
+import EformPreviewModal from "../features/eforms/components/eform-preview-modal";
+import EformQuickFillModal from "../features/eforms/components/eform-quick-fill-modal";
+import QueueEformSection from "../features/eforms/components/queue-eform-section";
+import { getInteractiveSchema } from "../features/eforms/schemas";
+import {
+  consumeBookingContext,
+  normalizeBookingPhone,
+  resolveBookingContext,
+  resolveFieldForSubmission,
+} from "../features/eforms/helpers";
+import { isEformEnabled, isQueueEnabled } from "../features/flags";
 import { api } from "../services/api";
-import { getZaloAccessToken } from "../services/zalo";
-
-/** Bật cờ này để hiển thị trạng thái "Đang phát triển" cho chức năng Đặt lịch & Nhận số */
-const QUEUE_UNDER_DEVELOPMENT = true;
+import { authedApi, authedRequest } from "../services/api/citizen-auth";
 
 const SAVED_CODES_KEY = "nt_queue_lookup_codes";
-const CITIZEN_JWT_KEY = "nt_citizen_jwt";
-const CITIZEN_SESSION_KEY = "nt_citizen_session_key";
 
 const UNIFIED_STATUS_STYLE = {
   BOOKED: { label: "Đã đặt lịch", cls: "bg-blue-100 text-blue-800" },
@@ -43,6 +50,11 @@ function formatSlotDisplay(slot, slotMinutes = 30) {
   return `${slot} – ${eh}:${em}`;
 }
 
+function shortenLabel(text, maxLen = 68) {
+  const s = String(text || "").trim();
+  return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s;
+}
+
 function makeIdemKey(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -64,73 +76,6 @@ function saveLookupCode(code) {
     localStorage.setItem(SAVED_CODES_KEY, JSON.stringify(next));
   } catch {
     // ignore storage errors
-  }
-}
-
-function getOrCreateCitizenSessionKey() {
-  try {
-    const existing = localStorage.getItem(CITIZEN_SESSION_KEY);
-    if (existing && /^[a-zA-Z0-9_-]{16,64}$/.test(existing)) return existing;
-    const randomPart =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID().replace(/-/g, "")
-        : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}_${Math.random().toString(36).slice(2, 12)}`;
-    const generated = `cs_${randomPart}`.slice(0, 48);
-    localStorage.setItem(CITIZEN_SESSION_KEY, generated);
-    return generated;
-  } catch {
-    return `cs_mem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
-  }
-}
-
-async function ensureCitizenAuthHeader(forceFallback = false) {
-  if (!forceFallback) {
-    try {
-      const cached = sessionStorage.getItem(CITIZEN_JWT_KEY);
-      if (cached) return `Bearer ${cached}`;
-    } catch {
-      // ignore sessionStorage error
-    }
-    try {
-      const zaloToken = await getZaloAccessToken();
-      if (zaloToken && zaloToken !== "DEFAULT ACCESS TOKEN") {
-        const authRes = await api.post("/auth/zalo", { accessToken: zaloToken });
-        if (authRes?.accessToken) {
-          try {
-            sessionStorage.setItem(CITIZEN_JWT_KEY, authRes.accessToken);
-          } catch {
-            // ignore sessionStorage error
-          }
-          return `Bearer ${authRes.accessToken}`;
-        }
-      }
-    } catch {
-      // Khi chạy trên Zalo Studio Simulator, trình duyệt, hoặc người dùng chưa cấp quyền Graph API,
-      // chuyển sang phiên thiết bị ổn định để người dân vẫn đặt lịch bằng Họ tên + SĐT ở Bước 3.
-    }
-  }
-  return `CitizenSession ${getOrCreateCitizenSessionKey()}`;
-}
-
-async function authedRequest(method, path, body, headers = {}) {
-  let authHeader = await ensureCitizenAuthHeader(false);
-  try {
-    return method === "GET"
-      ? await api.get(path, { headers: { ...headers, Authorization: authHeader } })
-      : await api.post(path, body, { headers: { ...headers, Authorization: authHeader } });
-  } catch (err) {
-    if (err?.status === 401) {
-      try {
-        sessionStorage.removeItem(CITIZEN_JWT_KEY);
-      } catch {
-        // ignore
-      }
-      authHeader = await ensureCitizenAuthHeader(true);
-      return method === "GET"
-        ? await api.get(path, { headers: { ...headers, Authorization: authHeader } })
-        : await api.post(path, body, { headers: { ...headers, Authorization: authHeader } });
-    }
-    throw err;
   }
 }
 
@@ -181,13 +126,14 @@ function QueueUnderDevelopmentScreen() {
 }
 
 export default function QueuePage() {
-  if (QUEUE_UNDER_DEVELOPMENT) {
+  if (!isQueueEnabled()) {
     return <QueueUnderDevelopmentScreen />;
   }
   return <QueueBookingFlowPage />;
 }
 
 function QueueBookingFlowPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { openSnackbar } = useSnackbar();
 
@@ -210,6 +156,36 @@ function QueueBookingFlowPage() {
 
   const [selectedFieldId, setSelectedFieldId] = useState("");
   const [selectedProcedureId, setSelectedProcedureId] = useState("");
+  const eformEnabled = isEformEnabled();
+  const [mySubmissions, setMySubmissions] = useState([]);
+  const [submissionsLoaded, setSubmissionsLoaded] = useState(false);
+  const [submissionsError, setSubmissionsError] = useState("");
+  const [attachedEform, setAttachedEform] = useState(null);
+  const [previewSubmission, setPreviewSubmission] = useState(null);
+  const [quickFillTarget, setQuickFillTarget] = useState(null); // { stt, procedureId, eformMeta?, attachToApptId? }
+
+  const loadMySubmissions = useCallback(async () => {
+    if (!eformEnabled) return [];
+    setSubmissionsError("");
+    try {
+      const res = await authedApi.get("/eforms/submissions/mine");
+      const list = res?.data || [];
+      setMySubmissions(list);
+      setSubmissionsLoaded(true);
+      return list;
+    } catch (err) {
+      setSubmissionsError(
+        err?.code === "OFFLINE"
+          ? "Mất kết nối mạng, chưa tải được phiếu eForm đã lưu."
+          : "Chưa tải được danh sách phiếu eForm đã lưu.",
+      );
+      return [];
+    }
+  }, [eformEnabled]);
+
+  useEffect(() => {
+    if (eformEnabled) loadMySubmissions();
+  }, [eformEnabled, loadMySubmissions]);
 
   useEffect(() => {
     setTab(normalizeTabParam(searchParams.get("tab")));
@@ -217,18 +193,10 @@ function QueueBookingFlowPage() {
 
   useEffect(() => {
     if (allFields.length === 0) return;
-    const paramField = searchParams.get("field");
-    if (paramField) {
-      const matched = allFields.find(f => f.id === paramField || f.slug === paramField);
-      if (matched) {
-        setSelectedFieldId(matched.id);
-        return;
-      }
-    }
     if (!selectedFieldId || !allFields.some(f => f.id === selectedFieldId)) {
       setSelectedFieldId(allFields[0].id);
     }
-  }, [allFields, searchParams, selectedFieldId]);
+  }, [allFields, selectedFieldId]);
 
   const selectedField = useMemo(
     () => allFields.find(f => f.id === selectedFieldId) || null,
@@ -239,6 +207,18 @@ function QueueBookingFlowPage() {
     () => (selectedField?.procedures || []).find(p => p.id === selectedProcedureId) || null,
     [selectedField, selectedProcedureId],
   );
+
+  const fieldInteractiveProcs = useMemo(
+    () => (selectedField?.procedures || []).filter(p => Boolean(p.supportsInteractive)),
+    [selectedField],
+  );
+
+  const matchingDrafts = useMemo(() => {
+    if (!selectedProcedure?.stt) return [];
+    return mySubmissions.filter(
+      s => s.procedureId === selectedProcedure.id && s.status === "DRAFT_READY",
+    );
+  }, [mySubmissions, selectedProcedure]);
 
   // ───────── Luồng thống nhất: Đặt lịch đến Trung tâm & Nhận số gọi ngay ─────────
   const [availability, setAvailability] = useState(null);
@@ -252,6 +232,36 @@ function QueueBookingFlowPage() {
   const [bookedAppt, setBookedAppt] = useState(null);
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
   const apptIdemRef = useRef(makeIdemKey("apt"));
+
+  const applyEformContactDefaults = useCallback((sub) => {
+    if (!sub) return;
+    const schema = getInteractiveSchema(sub.stt);
+    if (schema?.contactNameKey && sub.values?.[schema.contactNameKey]) {
+      setContactName(prev => prev || String(sub.values[schema.contactNameKey]).trim());
+    }
+    if (schema?.contactPhoneKey && sub.values?.[schema.contactPhoneKey]) {
+      setContactPhone(prev => prev || normalizeBookingPhone(sub.values[schema.contactPhoneKey]));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!allFields.length || !["field", "procedure", "eformSubmissionId", "step"].some(key => searchParams.has(key))) return;
+    if (eformEnabled && searchParams.has("eformSubmissionId") && (!submissionsLoaded || submissionsError)) return;
+    const context = resolveBookingContext(searchParams, allFields, eformEnabled ? mySubmissions : []);
+    if (context.field) {
+      setSelectedFieldId(context.field.id);
+      setSelectedProcedureId(context.procedure?.id || "");
+    }
+    if (context.submission) {
+      setAttachedEform(context.submission);
+      applyEformContactDefaults(context.submission);
+      if (searchParams.get("step") === "2") setStep(2);
+    } else if (context.error) {
+      setAttachedEform(null);
+      openSnackbar({ text: context.error, type: "error" });
+    }
+    setSearchParams(consumeBookingContext(searchParams), { replace: true });
+  }, [searchParams, allFields, eformEnabled, mySubmissions, submissionsLoaded, submissionsError, applyEformContactDefaults, setSearchParams, openSnackbar]);
 
   const loadAvailability = useCallback(async (fid) => {
     if (!fid) return;
@@ -311,22 +321,25 @@ function QueueBookingFlowPage() {
           "/queue/appointments",
           {
             fieldId: selectedFieldId,
-            procedureId: selectedProcedureId || undefined,
+            procedureId: selectedProcedureId || attachedEform?.procedureId || undefined,
             date: selectedDate,
             slot: selectedSlot,
             contactName: contactName.trim(),
-            contactPhone: contactPhone.trim() || undefined,
+            contactPhone: normalizeBookingPhone(contactPhone) || undefined,
+            eformSubmissionId: eformEnabled && attachedEform?.id ? attachedEform.id : undefined,
           },
           { "Idempotency-Key": apptIdemRef.current },
         );
         setBookedAppt({
           ...res,
           fieldLabel: res.fieldLabel || selectedField?.label,
-          procedureName: res.procedureName || selectedProcedure?.name || null,
+          procedureName: res.procedureName || selectedProcedure?.name || attachedEform?.procedureName || null,
         });
+        setAttachedEform(null);
         saveLookupCode(res.lookupCode);
         if (res.ticket?.lookupCode) saveLookupCode(res.ticket.lookupCode);
         apptIdemRef.current = makeIdemKey("apt");
+        loadMySubmissions();
         openSnackbar({
           text: `Đặt lịch thành công! Số gọi của bạn: ${res.displayNumber || res.ticket?.displayNumber || ""}`,
           type: "success",
@@ -413,6 +426,43 @@ function QueueBookingFlowPage() {
     setSearchParams({ tab: normalized }, { replace: true });
   };
 
+  const handleSavedQuickFill = async (savedSub) => {
+    const targetApptId = quickFillTarget?.attachToApptId;
+    if (targetApptId) {
+      try {
+        const updated = await authedRequest(
+          "POST",
+          `/queue/appointments/${targetApptId}/attach-eform`,
+          { eformSubmissionId: savedSub.id },
+        );
+        if (bookedAppt?.id === targetApptId) setBookedAppt(updated);
+        loadMyItems();
+        openSnackbar({ text: `Đã gắn phiếu ${savedSub.submissionCode} vào lịch hẹn.`, type: "success" });
+      } catch (err) {
+        openSnackbar({ text: `Đã lưu phiếu ${savedSub.submissionCode}, nhưng chưa gắn vào lịch hẹn. ${err?.message || "Vui lòng thử lại."}`, type: "error" });
+      }
+    } else {
+      setAttachedEform(savedSub);
+      applyEformContactDefaults(savedSub);
+      openSnackbar({ text: `Đã lưu phiếu ${savedSub.submissionCode}. Phiếu sẽ được đính kèm khi bạn xác nhận đặt lịch.`, type: "success" });
+    }
+    setQuickFillTarget(null);
+    await loadMySubmissions();
+  };
+
+  const startNewBooking = () => {
+    setBookedAppt(null);
+    setRescheduleTarget(null);
+    setAttachedEform(null);
+    setContactName("");
+    setContactPhone("");
+    setSelectedProcedureId("");
+    setSelectedSlot("");
+    setStep(1);
+    apptIdemRef.current = makeIdemKey("apt");
+    setSearchParams({ tab: "book" }, { replace: true });
+  };
+
   const upcomingList = useMemo(() => {
     if (!myItems) return [];
     if (Array.isArray(myItems.upcomingAppointments)) return myItems.upcomingAppointments;
@@ -429,22 +479,34 @@ function QueueBookingFlowPage() {
     <Page className="bg-gray-50 page-with-header">
       <Header title="Đặt lịch đến Trung tâm" showBackIcon />
 
-      <div className="pb-24 pt-3">
-        {/* Thanh chuyển 2 Tab chính: Đặt lịch đến Trung tâm & Lịch hẹn của tôi */}
-        <div className="mx-4 mb-4 grid grid-cols-2 gap-2 bg-white p-1.5 rounded-xl shadow-sm">
+      <div className="pb-24 pt-1">
+        <MockModeBanner
+          onReset={() => {
+            setAttachedEform(null);
+            setBookedAppt(null);
+            setRescheduleTarget(null);
+            setStep(1);
+            catalogRes.reload();
+            loadMyItems();
+            loadMySubmissions();
+            if (selectedFieldId) loadAvailability(selectedFieldId);
+          }}
+        />
+        {/* Thanh chuyển 2 Tab chính gọn 1 dòng trên mobile */}
+        <div className="mx-4 mt-2 mb-3 grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-xl shadow-sm">
           {[
-            { id: "book", label: "Đặt lịch đến Trung tâm", icon: "zi-calendar" },
-            { id: "mine", label: "Lịch hẹn của tôi", icon: "zi-list-1" },
+            { id: "book", label: "Đặt lịch hẹn", icon: "zi-calendar" },
+            { id: "mine", label: "Lịch của tôi", icon: "zi-list-1" },
           ].map(item => (
             <button
               key={item.id}
               onClick={() => switchTab(item.id)}
-              className={`min-h-[44px] py-2 px-2 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+              className={`min-w-0 min-h-[44px] py-2 px-1.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                 tab === item.id ? "bg-blue-600 text-white" : "text-gray-600"
               }`}
             >
-              <Icon icon={item.icon} size={16} />
-              <span>{item.label}</span>
+              <Icon icon={item.icon} size={16} className="flex-shrink-0" />
+              <span className="truncate">{item.label}</span>
             </button>
           ))}
         </div>
@@ -535,6 +597,46 @@ function QueueBookingFlowPage() {
                   )}
                 </div>
 
+                {/* Phiếu eForm đính kèm */}
+                {eformEnabled && (bookedAppt.eformSubmission ? (
+                  <div className="p-3.5 bg-teal-50 border border-teal-200 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-teal-800 uppercase">
+                        Phiếu eForm đã đính kèm
+                      </span>
+                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-white text-teal-800 border border-teal-200">
+                        {bookedAppt.eformSubmission.submissionCode}
+                      </span>
+                    </div>
+                    <div className="text-base font-semibold text-gray-900">
+                      {bookedAppt.eformSubmission.formTitle}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewSubmission(bookedAppt.eformSubmission)}
+                      className="w-full min-h-[44px] bg-white border border-teal-300 text-teal-800 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Icon icon="zi-file" size={16} />
+                      <span>Xem bản PDF đã điền</span>
+                    </button>
+                  </div>
+                ) : bookedAppt.status === "CONFIRMED" && bookedAppt.supportsInteractiveEform && bookedAppt.eformStt ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setQuickFillTarget({
+                        stt: bookedAppt.eformStt,
+                        procedureId: bookedAppt.procedureId,
+                        attachToApptId: bookedAppt.id,
+                      })
+                    }
+                    className="w-full min-h-[44px] bg-teal-50 border border-teal-200 text-teal-800 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Icon icon="zi-edit-text" size={16} />
+                    <span>Điền & gắn eForm</span>
+                  </button>
+                ) : null)}
+
                 {/* Hướng dẫn chuẩn Mục 6.3: Không bấm xác nhận có mặt, không lấy số lần hai */}
                 <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-sm text-blue-900 space-y-1">
                   <div className="font-bold">📌 Hướng dẫn khi đến Trung tâm:</div>
@@ -549,40 +651,46 @@ function QueueBookingFlowPage() {
                 {/* Các nút thao tác trên phiếu xác nhận */}
                 <div className="space-y-2">
                   <button
-                    className="w-full min-h-[44px] bg-blue-600 text-white rounded-xl font-semibold text-base"
+                    className="w-full min-h-[46px] px-4 bg-blue-600 text-white rounded-xl font-semibold text-base whitespace-nowrap"
                     onClick={() => switchTab("mine")}
                   >
-                    Xem trong &ldquo;Lịch hẹn của tôi&rdquo;
+                    Xem trong &ldquo;Lịch của tôi&rdquo;
                   </button>
-                  <div className="flex gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
-                      className="flex-1 min-h-[44px] bg-gray-100 text-gray-700 rounded-xl font-semibold text-sm"
+                      className="min-h-[44px] px-3 bg-gray-100 text-gray-800 rounded-xl font-semibold text-sm whitespace-nowrap"
                       onClick={() => {
                         setRescheduleTarget(bookedAppt);
                         setBookedAppt(null);
                         setStep(2);
                       }}
                     >
-                      Đổi khung giờ khác
+                      Đổi khung giờ
                     </button>
-                    {bookedAppt.status === "CONFIRMED" && (
+                    {bookedAppt.status === "CONFIRMED" ? (
                       <button
-                        className="min-h-[44px] px-4 bg-red-50 text-red-600 rounded-xl font-semibold text-sm"
+                        className="min-h-[44px] px-3 bg-red-50 text-red-600 rounded-xl font-semibold text-sm whitespace-nowrap"
                         onClick={() => handleCancelMyAppointment(bookedAppt.id)}
                       >
                         Hủy lịch
                       </button>
+                    ) : (
+                      <button
+                        className="min-h-[44px] px-3 bg-blue-50 text-blue-700 rounded-xl font-semibold text-sm whitespace-nowrap"
+                        onClick={startNewBooking}
+                      >
+                        Đặt lịch mới
+                      </button>
                     )}
                   </div>
-                  <button
-                    className="w-full min-h-[44px] text-blue-600 font-semibold text-sm underline"
-                    onClick={() => {
-                      setBookedAppt(null);
-                      setStep(1);
-                    }}
-                  >
-                    + Đặt thêm lịch hẹn mới
-                  </button>
+                  {bookedAppt.status === "CONFIRMED" && (
+                    <button
+                      className="w-full min-h-[44px] text-blue-600 font-semibold text-sm underline whitespace-nowrap"
+                      onClick={startNewBooking}
+                    >
+                      + Đặt thêm lịch hẹn mới
+                    </button>
+                  )}
                 </div>
               </Box>
             ) : (
@@ -606,10 +714,10 @@ function QueueBookingFlowPage() {
                 )}
 
                 {/* Thanh tiến trình 3 bước */}
-                <div className="bg-white rounded-2xl p-3 shadow-sm grid grid-cols-3 gap-2 text-center">
+                <div className="bg-white rounded-2xl p-2.5 shadow-sm grid grid-cols-3 gap-1.5 text-center">
                   {[
-                    { id: 1, title: "Bước 1", sub: "Chọn nhu cầu" },
-                    { id: 2, title: "Bước 2", sub: "Chọn lịch" },
+                    { id: 1, title: "Bước 1", sub: "Thủ tục" },
+                    { id: 2, title: "Bước 2", sub: "Chọn giờ" },
                     { id: 3, title: "Bước 3", sub: "Xác nhận" },
                   ].map(s => {
                     const active = step === s.id;
@@ -653,6 +761,7 @@ function QueueBookingFlowPage() {
                         onChange={e => {
                           setSelectedFieldId(e.target.value);
                           setSelectedProcedureId("");
+                          setAttachedEform(null);
                           apptIdemRef.current = makeIdemKey("apt");
                         }}
                       >
@@ -673,16 +782,45 @@ function QueueBookingFlowPage() {
                           className="w-full min-h-[44px] px-3 py-2 border border-gray-200 rounded-xl text-base bg-white"
                           value={selectedProcedureId}
                           disabled={Boolean(rescheduleTarget)}
-                          onChange={e => setSelectedProcedureId(e.target.value)}
+                          onChange={e => {
+                            const nextId = e.target.value;
+                            setSelectedProcedureId(nextId);
+                            if (attachedEform && attachedEform.procedureId !== nextId) {
+                              setAttachedEform(null);
+                            }
+                          }}
                         >
                           <option value="">-- Chọn chung theo lĩnh vực --</option>
                           {selectedField.procedures.map(p => (
                             <option key={p.id} value={p.id}>
-                              {p.name}
+                              {shortenLabel(p.name)}
                             </option>
                           ))}
                         </select>
                       </div>
+                    )}
+
+                    {/* Phiếu eForm hỗ trợ khai trước & gắn lịch hẹn */}
+                    {eformEnabled && !rescheduleTarget && (
+                      <QueueEformSection
+                        attachedEform={attachedEform}
+                        selectedProcedure={selectedProcedure}
+                        selectedCounter={selectedCounter}
+                        matchingDrafts={matchingDrafts}
+                        fieldInteractiveProcs={fieldInteractiveProcs}
+                        submissionsError={submissionsError}
+                        onRetrySubmissions={loadMySubmissions}
+                        onSelectProcedure={setSelectedProcedureId}
+                        onAttachDraft={(draft) => {
+                          setAttachedEform(draft);
+                          applyEformContactDefaults(draft);
+                        }}
+                        onDetachEform={() => setAttachedEform(null)}
+                        onPreviewSubmission={setPreviewSubmission}
+                        onOpenQuickFill={setQuickFillTarget}
+                        onOpenEformCatalog={() => navigate("/eforms")}
+                        onOpenEformDetail={(stt) => navigate(`/eforms/${stt}`)}
+                      />
                     )}
 
                     {/* Hệ thống tự xác định và hiển thị quầy dự kiến tương ứng */}
@@ -719,9 +857,9 @@ function QueueBookingFlowPage() {
                       type="button"
                       disabled={!selectedFieldId}
                       onClick={() => setStep(2)}
-                      className="w-full min-h-[48px] bg-blue-600 disabled:bg-gray-300 text-white rounded-xl font-bold text-base shadow-sm"
+                      className="w-full min-h-[48px] px-4 bg-blue-600 disabled:bg-gray-300 text-white rounded-xl font-bold text-base shadow-sm whitespace-nowrap"
                     >
-                      Tiếp tục chọn ngày & khung giờ
+                      Tiếp tục chọn giờ
                     </button>
                   </Box>
                 )}
@@ -729,14 +867,29 @@ function QueueBookingFlowPage() {
                 {/* ───────── BƯỚC 2: CHỌN LỊCH (MỤC 6.2) ───────── */}
                 {step === 2 && (
                   <Box className="bg-white rounded-2xl p-4 shadow-sm space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <Text className="font-bold text-gray-900 text-base">
-                        Bước 2 — Chọn ngày & khung giờ
+                        Bước 2 — Chọn ngày & giờ
                       </Text>
-                      <span className="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
+                      <span className="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg whitespace-nowrap">
                         Quầy {selectedCounter?.code}
                       </span>
                     </div>
+
+                    {eformEnabled && attachedEform && (
+                      <div className="px-3 py-2 bg-teal-50 border border-teal-200 rounded-xl text-sm text-teal-900 flex items-center justify-between gap-2">
+                        <span className="truncate font-semibold">
+                          Đính kèm eForm {attachedEform.submissionCode}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewSubmission(attachedEform)}
+                          className="min-h-[44px] px-2 text-teal-800 font-bold underline whitespace-nowrap flex-shrink-0"
+                        >
+                          Xem PDF
+                        </button>
+                      </div>
+                    )}
 
                     {availLoading || availError ? (
                       <RemoteState
@@ -826,7 +979,7 @@ function QueueBookingFlowPage() {
                       <button
                         type="button"
                         onClick={() => setStep(1)}
-                        className="min-h-[48px] px-4 bg-gray-100 text-gray-700 rounded-xl font-semibold text-base"
+                        className="min-h-[48px] px-3.5 bg-gray-100 text-gray-700 rounded-xl font-semibold text-base whitespace-nowrap flex-shrink-0"
                       >
                         Quay lại
                       </button>
@@ -834,9 +987,9 @@ function QueueBookingFlowPage() {
                         type="button"
                         disabled={!selectedDate || !selectedSlot}
                         onClick={() => setStep(3)}
-                        className="flex-1 min-h-[48px] bg-blue-600 disabled:bg-gray-300 text-white rounded-xl font-bold text-base"
+                        className="flex-1 min-w-0 min-h-[48px] px-3 py-2 bg-blue-600 disabled:bg-gray-300 text-white rounded-xl font-bold text-base leading-snug text-center"
                       >
-                        Tiếp tục xác nhận
+                        Tiếp tục
                       </button>
                     </div>
                   </Box>
@@ -867,6 +1020,11 @@ function QueueBookingFlowPage() {
                       <div>
                         Khung giờ dự kiến: <strong>{formatSlotDisplay(selectedSlot, slotMinutes)}</strong>
                       </div>
+                      {eformEnabled && attachedEform && (
+                        <div className="pt-1 text-sm text-teal-800 font-semibold">
+                          📎 Phiếu eForm đính kèm: {attachedEform.submissionCode} ({attachedEform.formTitle})
+                        </div>
+                      )}
                     </div>
 
                     {!rescheduleTarget && (
@@ -904,7 +1062,7 @@ function QueueBookingFlowPage() {
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        className="min-h-[48px] px-4 bg-gray-100 text-gray-700 rounded-xl font-semibold text-base"
+                        className="min-h-[48px] px-3.5 bg-gray-100 text-gray-700 rounded-xl font-semibold text-base whitespace-nowrap flex-shrink-0"
                         onClick={() => setStep(2)}
                         disabled={bookingBusy}
                       >
@@ -912,11 +1070,11 @@ function QueueBookingFlowPage() {
                       </button>
                       <button
                         type="button"
-                        className="flex-1 min-h-[48px] bg-blue-600 text-white rounded-xl font-bold text-base disabled:opacity-50"
+                        className="flex-1 min-w-0 min-h-[48px] px-3 py-2 bg-blue-600 text-white rounded-xl font-bold text-base leading-snug text-center disabled:opacity-50"
                         onClick={handleConfirmBooking}
                         disabled={bookingBusy || (!rescheduleTarget && contactName.trim().length < 2)}
                       >
-                        {bookingBusy ? "Đang cấp số..." : "Xác nhận & Nhận số ngay"}
+                        {bookingBusy ? "Đang cấp số..." : "Xác nhận & Nhận số"}
                       </button>
                     </div>
                   </Box>
@@ -1007,6 +1165,12 @@ function QueueBookingFlowPage() {
                             📋 {a.procedureName || a.fieldLabel}
                           </div>
                         )}
+                        {eformEnabled && a.eformSubmission && (
+                          <div className="text-xs text-teal-800 font-semibold bg-teal-50 border border-teal-200 px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1.5">
+                            <Icon icon="zi-file" size={14} />
+                            <span>Kèm eForm {a.eformSubmission.submissionCode}</span>
+                          </div>
+                        )}
                         <div className="text-xs text-gray-500">
                           Mã hẹn: <code className="font-mono font-bold text-gray-800">{a.lookupCode}</code>
                         </div>
@@ -1016,22 +1180,45 @@ function QueueBookingFlowPage() {
                         📌 Đến đúng khung giờ, trình phiếu tại quầy và chờ gọi số.
                       </div>
 
-                      <div className="flex flex-wrap gap-2 pt-1">
+                      <div className="grid grid-cols-2 gap-2 pt-1">
                         <button
                           type="button"
-                          className="min-h-[44px] px-3 py-1.5 text-sm font-semibold text-blue-700 bg-blue-100 rounded-xl"
+                          className="min-h-[44px] px-3 text-sm font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-xl whitespace-nowrap"
                           onClick={() => {
                             setBookedAppt(a);
                             switchTab("book");
                           }}
                         >
-                          Xem phiếu xác nhận
+                          Phiếu hẹn
                         </button>
+                        {eformEnabled && a.eformSubmission ? (
+                          <button
+                            type="button"
+                            className="min-h-[44px] px-3 text-sm font-semibold text-teal-800 bg-teal-50 border border-teal-200 rounded-xl whitespace-nowrap"
+                            onClick={() => setPreviewSubmission(a.eformSubmission)}
+                          >
+                            Xem PDF
+                          </button>
+                        ) : eformEnabled && a.status === "CONFIRMED" && a.supportsInteractiveEform && a.eformStt ? (
+                          <button
+                            type="button"
+                            className="min-h-[44px] px-3 text-sm font-semibold text-teal-800 bg-teal-50 border border-teal-200 rounded-xl whitespace-nowrap"
+                            onClick={() =>
+                              setQuickFillTarget({
+                                stt: a.eformStt,
+                                procedureId: a.procedureId,
+                                attachToApptId: a.id,
+                              })
+                            }
+                          >
+                            + Gắn eForm
+                          </button>
+                        ) : null}
                         {a.status === "CONFIRMED" && (!a.ticket || a.ticket.status === "WAITING") && (
                           <>
                             <button
                               type="button"
-                              className="min-h-[44px] px-3 py-1.5 text-sm font-semibold text-gray-700 bg-gray-100 rounded-xl"
+                              className="min-h-[44px] px-3 text-sm font-semibold text-gray-700 bg-gray-100 rounded-xl whitespace-nowrap"
                               onClick={() => {
                                 setRescheduleTarget(a);
                                 setBookedAppt(null);
@@ -1043,7 +1230,7 @@ function QueueBookingFlowPage() {
                             </button>
                             <button
                               type="button"
-                              className="min-h-[44px] px-3 py-1.5 text-sm font-semibold text-red-600 bg-red-50 rounded-xl"
+                              className="min-h-[44px] px-3 text-sm font-semibold text-red-600 bg-red-50 rounded-xl whitespace-nowrap"
                               onClick={() => handleCancelMyAppointment(a.id)}
                             >
                               Hủy lịch
@@ -1068,7 +1255,7 @@ function QueueBookingFlowPage() {
                 className="flex gap-2"
               >
                 <input
-                  className="flex-1 min-h-[44px] px-3 py-2 border border-gray-200 rounded-xl text-base font-mono uppercase"
+                  className="flex-1 min-w-0 min-h-[44px] px-3 py-2 border border-gray-200 rounded-xl text-base font-mono uppercase"
                   placeholder="Nhập mã hẹn (VD: A... hoặc T...)"
                   value={lookupCodeInput}
                   onChange={e => setLookupCodeInput(e.target.value)}
@@ -1076,7 +1263,7 @@ function QueueBookingFlowPage() {
                 <button
                   type="submit"
                   disabled={lookupLoading}
-                  className="min-h-[44px] px-4 bg-blue-600 text-white rounded-xl font-semibold text-base"
+                  className="flex-shrink-0 min-h-[44px] px-4 bg-blue-600 text-white rounded-xl font-semibold text-base whitespace-nowrap"
                 >
                   Tra cứu
                 </button>
@@ -1144,6 +1331,18 @@ function QueueBookingFlowPage() {
                         Quầy {lookupData.appointment.counter.code} — {lookupData.appointment.counter.name} • Mã hẹn:{" "}
                         <strong className="font-mono">{lookupData.appointment.lookupCode}</strong>
                       </div>
+                      {eformEnabled && lookupData.appointment.eformSubmission && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewSubmission(lookupData.appointment.eformSubmission)}
+                          className="w-full min-h-[44px] px-3 py-2 bg-white border border-teal-200 text-teal-800 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5"
+                        >
+                          <Icon icon="zi-file" size={16} />
+                          <span>
+                            Xem phiếu eForm đính kèm ({lookupData.appointment.eformSubmission.submissionCode})
+                          </span>
+                        </button>
+                      )}
                       <div className="text-xs text-blue-800">
                         📌 Đến đúng khung giờ, trình phiếu tại quầy và chờ gọi số.
                       </div>
@@ -1155,6 +1354,41 @@ function QueueBookingFlowPage() {
           </div>
         )}
       </div>
+
+      {eformEnabled && (
+        <>
+          <EformPreviewModal
+            submission={previewSubmission}
+            onClose={() => setPreviewSubmission(null)}
+            onBookWithEform={(sub) => {
+              setPreviewSubmission(null);
+              if (sub.status !== "DRAFT_READY") {
+                openSnackbar({ text: "Phiếu này đã được gắn lịch hoặc không còn sẵn sàng.", type: "error" });
+                return;
+              }
+              const { field, procedure } = resolveFieldForSubmission(allFields, sub);
+              if (!field) {
+                openSnackbar({ text: "Lĩnh vực của phiếu chưa được phân công quầy tiếp nhận.", type: "error" });
+                return;
+              }
+              setSelectedFieldId(field.id);
+              setSelectedProcedureId(procedure?.id || "");
+              setAttachedEform(sub);
+              applyEformContactDefaults(sub);
+              switchTab("book");
+            }}
+          />
+
+          <EformQuickFillModal
+            isOpen={Boolean(quickFillTarget)}
+            stt={quickFillTarget?.stt}
+            procedureId={quickFillTarget?.procedureId}
+            eformMeta={quickFillTarget?.eformMeta}
+            onClose={() => setQuickFillTarget(null)}
+            onSaved={handleSavedQuickFill}
+          />
+        </>
+      )}
     </Page>
   );
 }

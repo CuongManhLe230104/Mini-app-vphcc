@@ -9,6 +9,7 @@
 | Chức năng | Nguồn hiện tại | Kế hoạch |
 |---|---|---|
 | Thủ tục hành chính | Dữ liệu mẫu (mock) | Đồng bộ nguồn chính thức khi có API |
+| Kho phiếu eForm (PDF) | Dữ liệu mẫu tổng hợp Google Drive (chỉ bật ở chế độ DEV/mock) | Xác nhận biểu mẫu & căn cứ pháp lý với Trung tâm, triển khai API backend M2 (`docs/eform-api.md`) |
 | Tin tức / Hướng dẫn | Backend nội bộ | Tích hợp xuất bản OA nếu cần |
 | Niêm yết | Backend nội bộ | Đồng bộ hệ thống khác nếu có |
 | Tra cứu hồ sơ | Mở cổng chính thức | Tra cứu trong app khi được cấp API |
@@ -21,6 +22,7 @@
 2. API tra cứu hồ sơ — đơn vị nào cấp?
 3. Phản ánh: Cổng DVCQG hay tiếp nhận riêng?
 4. OA ID, hotline, địa chỉ, lịch làm việc chính thức?
+5. Rà soát nguồn và hiệu lực pháp lý bộ 41 biểu mẫu eForm trên Google Drive (đặc biệt các văn bản viện dẫn mới như TT 68/2025/TT-BTC, NĐ 217/2026/NĐ-CP, NĐ 335/2026/NĐ-CP) trước khi mở cờ `VITE_ENABLE_EFORM`.
 
 ## Quy tắc
 

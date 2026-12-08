@@ -5,6 +5,8 @@ import { Box, Header, Icon, Page, Text } from "zmp-ui";
 
 import { openServicePortal } from "../services/zalo";
 import { useZaloAction } from "../components/use-zalo-action";
+import { isEformEnabled } from "../features/flags";
+import { buildQueueBookingUrl, getPdfFiles } from "../features/eforms/helpers";
 
 function InfoRow({ icon, label, value }) {
   return (
@@ -26,6 +28,7 @@ function ProcedureDetailPage() {
   const resource = useApiResource(`/procedures/${encodeURIComponent(id)}`);
   const proc = resource.data;
   const runZaloAction = useZaloAction();
+  const eformEnabled = isEformEnabled();
   if (!proc) return <Page className="bg-gray-50 page-with-header"><Header title="Chi tiết thủ tục" /><RemoteState {...resource} empty /></Page>;
 
   return (
@@ -89,7 +92,54 @@ function ProcedureDetailPage() {
           </Text>
         </Box>
 
-        {/* Nút nộp hồ sơ trực tuyến & Thông tin nguồn */}
+        {/* Nút nộp hồ sơ trực tuyến & Biểu mẫu eForm PDF + Đặt lịch */}
+        {eformEnabled && proc.eform && (
+          <Box className="mx-4 bg-white rounded-2xl shadow-sm p-4 mb-3 border border-purple-100 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <Text className="text-gray-900 font-bold text-base">
+                Biểu mẫu eForm & Đặt lịch
+              </Text>
+              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 whitespace-nowrap">
+                {getPdfFiles(proc.eform).length} bản PDF
+              </span>
+            </div>
+            <Text className="text-gray-600 text-sm leading-relaxed">
+              {proc.eform.supportsInteractive
+                ? "Hỗ trợ điền trực tuyến phiếu eForm, tải bản PDF và đính kèm ngay khi đặt lịch đến Quầy " + (proc.counterCode || "") + "."
+                : proc.eform.hasForm
+                ? "Xem mẫu PDF trống và ví dụ điền sẵn trước khi đến làm thủ tục hoặc đặt lịch."
+                : "Thủ tục Chứng thực không yêu cầu tờ khai riêng. Bấm xem hướng dẫn hoặc đặt lịch đến Trung tâm."}
+            </Text>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => navigate(`/eforms/${proc.eform.stt}`)}
+                className="min-w-0 min-h-[44px] bg-purple-50 border border-purple-200 text-purple-800 font-semibold text-sm leading-tight py-2 px-2.5 rounded-xl flex items-center justify-center gap-1.5 text-center"
+              >
+                <Icon icon="zi-file" size={16} className="flex-shrink-0" />
+                <span>Xem PDF mẫu</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = proc.eform.supportsInteractive
+                    ? `/eforms/${proc.eform.stt}?fill=1`
+                    : buildQueueBookingUrl({
+                        fieldSlug: proc.field?.slug,
+                        procedureId: proc.id,
+                      });
+                  navigate(target);
+                }}
+                className="min-w-0 min-h-[44px] bg-teal-600 text-white font-semibold text-sm leading-tight py-2 px-2.5 rounded-xl flex items-center justify-center gap-1.5 text-center"
+              >
+                <Icon icon="zi-calendar" size={16} className="flex-shrink-0" />
+                <span>{proc.eform.supportsInteractive ? "Điền & Đặt lịch" : "Đặt lịch ngay"}</span>
+              </button>
+            </div>
+          </Box>
+        )}
+
         <Box className="mx-4 bg-white rounded-2xl shadow-sm p-4 mb-3">
           {proc.sourceUrl ? (
             <button

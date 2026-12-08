@@ -1,6 +1,6 @@
 /**
- * [DỮ LIỆU MẪU] Danh sách tin tức, hướng dẫn, video
- * Nội dung mẫu — chưa qua quy trình duyệt, không dùng làm thông tin chính thức
+ * [DỮ LIỆU MẪU] Danh sách tin tức, hướng dẫn, video phục vụ kiểm thử Mini App
+ * Type sử dụng chữ IN HOA ('NEWS', 'GUIDE', 'VIDEO') khớp với phản hồi của backend API.
  */
 
 export const POST_TYPES = [
@@ -12,70 +12,69 @@ export const POST_TYPES = [
 
 export const POSTS = [
   {
-    id: "1",
-    type: "news",
-    title: "Thông báo lịch tiếp công dân tháng 10/2026",
+    id: "post-mock-1",
+    type: "GUIDE",
+    title: "[DỮ LIỆU MẪU] Ra mắt Kho 41 phiếu eForm chuẩn (Word/PDF) tích hợp đặt lịch đến Trung tâm",
     summary:
-      "Trung tâm PVHCC xã Nghĩa Thành thông báo lịch tiếp công dân định kỳ tháng 10 năm 2026.",
+      "Người dân xã Nghĩa Thành có thể xem mẫu trống, mẫu ví dụ điền sẵn của 41 TTHC và điền nhanh 6 biểu mẫu trực tuyến để đính kèm khi đặt lịch hẹn.",
     content:
-      "[DỮ LIỆU MẪU] Nội dung chi tiết sẽ được cập nhật sau khi qua quy trình soạn – duyệt – đăng chính thức.",
-    publishedAt: "2026-10-10T08:00:00",
+      "[DỮ LIỆU MẪU] Mục 'Phiếu eForm' trên Mini App tổng hợp đủ 41 thủ tục thường xuyên theo Thông tư 02/2017/TT-VPCP (184 file Word & PDF trên Google Drive). Đối với 6 thủ tục phổ biến ở cả 4 quầy (Khai sinh, Kết hôn, Xác nhận tình trạng hôn nhân, Đăng ký Hộ kinh doanh, GPXD có thời hạn, Trợ cấp hưu trí xã hội), người dân có thể điền sẵn thông tin trên điện thoại và đính kèm ngay vào phiếu đặt lịch.",
+    publishedAt: "2026-12-06T08:30:00.000Z",
     isHighlighted: true,
     thumbnail: null,
-    tags: ["thông báo", "tiếp công dân"],
+    tags: ["eform", "dat-lich", "huong-dan"],
   },
   {
-    id: "2",
-    type: "guide",
-    title: "Hướng dẫn đăng ký khai sinh trực tuyến",
+    id: "post-mock-2",
+    type: "NEWS",
+    title: "[DỮ LIỆU MẪU] Thông báo lịch tiếp công dân và giờ phục vụ 4 quầy TTPVHCC xã Nghĩa Thành",
     summary:
-      "Hướng dẫn các bước thực hiện thủ tục đăng ký khai sinh qua cổng dịch vụ công trực tuyến.",
+      "Trung tâm làm việc từ Thứ Hai đến Thứ Sáu (07:30–11:30 và 13:30–17:00), Thứ Bảy buổi sáng (07:30–11:30).",
     content:
-      "[DỮ LIỆU MẪU] Nội dung hướng dẫn chi tiết sẽ được cập nhật sau khi qua quy trình duyệt chính thức.",
-    publishedAt: "2026-10-08T09:00:00",
+      "[DỮ LIỆU MẪU] 4 quầy tiếp nhận chuyên trách gồm: Quầy 1 (Tư pháp – Hộ tịch & Chứng thực), Quầy 2 (Hộ kinh doanh – Môi trường), Quầy 3 (Đất đai – Quy hoạch – Xây dựng), Quầy 4 (Văn hóa – Giáo dục – Y tế – Bảo trợ xã hội). Khuyến khích người dân đặt lịch trước qua Mini App để nhận số gọi ngay.",
+    publishedAt: "2026-12-04T09:00:00.000Z",
     isHighlighted: true,
     thumbnail: null,
-    tags: ["hướng dẫn", "khai sinh", "trực tuyến"],
+    tags: ["thong-bao", "lich-lam-viec"],
   },
   {
-    id: "3",
-    type: "news",
-    title: "Triển khai dịch vụ hành chính công mức độ 4",
+    id: "post-mock-3",
+    type: "NEWS",
+    title: "[DỮ LIỆU MẪU] Cập nhật biểu mẫu mới theo NĐ 335/2026, NĐ 217/2026 và TT 19/2026/TT-BYT",
     summary:
-      "UBND xã Nghĩa Thành đẩy mạnh triển khai dịch vụ hành chính công mức độ 4 trên địa bàn.",
+      "Bộ biểu mẫu eForm của Trung tâm đã được rà soát, thay thế kịp thời các mẫu hết hiệu lực và bổ sung mẫu mới nhất.",
     content:
-      "[DỮ LIỆU MẪU] Nội dung chi tiết sẽ được cập nhật sau khi qua quy trình duyệt chính thức.",
-    publishedAt: "2026-10-05T10:00:00",
+      "[DỮ LIỆU MẪU] Nội dung mẫu phục vụ kiểm thử giao diện Tin tức trên Mini App. Thông tin chính thức sẽ được cập nhật từ Trang quản trị Admin sau khi duyệt.",
+    publishedAt: "2026-12-01T10:00:00.000Z",
     isHighlighted: true,
     thumbnail: null,
-    tags: ["dịch vụ công", "trực tuyến"],
+    tags: ["van-ban-moi", "eform"],
   },
   {
-    id: "4",
-    type: "video",
-    title: "Video hướng dẫn sử dụng Mini App Nghĩa Thành",
+    id: "post-mock-4",
+    type: "VIDEO",
+    title: "[DỮ LIỆU MẪU] Video hướng dẫn xem mẫu eForm điền sẵn & đặt lịch 3 bước trên điện thoại",
     summary:
-      "Video giới thiệu các tính năng và cách sử dụng Mini App của Trung tâm PVHCC xã Nghĩa Thành.",
+      "Hướng dẫn nhanh cách tra cứu biểu mẫu PDF điền sẵn, tự điền thông tin cá nhân và lấy số gọi trước tại quầy.",
     content:
-      "[DỮ LIỆU MẪU] Video sẽ được cập nhật sau khi hoàn thiện sản xuất.",
-    publishedAt: "2026-10-01T14:00:00",
+      "[DỮ LIỆU MẪU] Video minh họa quy trình người dân chọn thủ tục -> xem mẫu ví dụ điền sẵn -> điền phiếu eForm -> chọn ngày/khung giờ -> nhận số thứ tự.",
+    publishedAt: "2026-11-28T14:00:00.000Z",
     isHighlighted: false,
     thumbnail: null,
-    videoUrl: null, // TODO: điền URL video chính thức
-    tags: ["video", "hướng dẫn", "mini app"],
+    videoUrl: null,
+    tags: ["video", "mini-app"],
   },
   {
-    id: "5",
-    type: "guide",
-    title: "Hướng dẫn đăng ký kết hôn tại UBND xã",
+    id: "post-mock-5",
+    type: "GUIDE",
+    title: "[DỮ LIỆU MẪU] Lưu ý khi đi làm thủ tục Chứng thực bản sao & Chứng thực chữ ký (Quầy 1)",
     summary:
-      "Các bước và giấy tờ cần chuẩn bị khi đến đăng ký kết hôn tại UBND xã Nghĩa Thành.",
+      "Hai thủ tục Chứng thực không yêu cầu người dân viết tờ khai riêng — chỉ cần mang bản chính và CCCD/Hộ chiếu.",
     content:
-      "[DỮ LIỆU MẪU] Nội dung hướng dẫn sẽ được cập nhật sau khi qua quy trình duyệt chính thức.",
-    publishedAt: "2026-09-28T09:00:00",
+      "[DỮ LIỆU MẪU] Theo Nghị định 23/2015/NĐ-CP và Nghị định 280/2025/NĐ-CP, thủ tục Chứng thực bản sao từ bản chính và Chứng thực chữ ký không bắt buộc nộp đơn/tờ khai. Người dân có thể xem thông báo hướng dẫn trong mục Phiếu eForm (STT 19, 20).",
+    publishedAt: "2026-11-20T09:00:00.000Z",
     isHighlighted: false,
     thumbnail: null,
-    tags: ["hướng dẫn", "kết hôn"],
+    tags: ["chung-thuc", "huong-dan"],
   },
 ];
-

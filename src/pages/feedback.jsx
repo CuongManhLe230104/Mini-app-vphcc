@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Box, Header, Icon, Page, Text } from "zmp-ui";
-import { api } from "../services/api";
+import { api, isMockApiActive } from "../services/api";
+import MockModeBanner from "../components/mock-mode-banner";
 
 /**
  * Giới hạn kỹ thuật ban đầu cho biểu mẫu Gửi góp ý — đặt thành hằng số để dễ điều chỉnh.
@@ -67,6 +68,7 @@ function validateFeedbackForm(values) {
 
 export default function FeedbackPage() {
   const navigate = useNavigate();
+  const mockMode = isMockApiActive();
 
   // Không tự lấy thông tin từ Zalo và không lưu dữ liệu cá nhân vào bộ nhớ lâu dài trên thiết bị
   const [form, setForm] = useState({
@@ -132,6 +134,7 @@ export default function FeedbackPage() {
       setReceipt({
         code: response.code,
         createdAt: response.createdAt,
+        isMockData: mockMode || response.isMockData === true,
       });
     } catch (err) {
       if (err?.code === "IDEMPOTENCY_PAYLOAD_MISMATCH") {
@@ -179,6 +182,7 @@ export default function FeedbackPage() {
   return (
     <Page className="bg-gray-50 page-with-header">
       <Header title="Gửi góp ý" showBackIcon />
+      <MockModeBanner onReset={handleResetNew} />
 
       <div className="px-4 pt-4 pb-10">
         {receipt ? (
@@ -189,18 +193,22 @@ export default function FeedbackPage() {
 
             <div className="space-y-2 text-center">
               <Text className="text-gray-900 font-bold text-lg leading-snug">
-                Trung tâm đã tiếp nhận góp ý của bạn.
+                {receipt.isMockData
+                  ? "[DỮ LIỆU MẪU] Đã mô phỏng gửi góp ý."
+                  : "Trung tâm đã tiếp nhận góp ý của bạn."}
               </Text>
 
               <div className="py-3 px-4 bg-blue-50 border border-blue-200 rounded-xl">
                 <Text className="text-gray-700 text-base">
-                  Mã góp ý:{" "}
+                  {receipt.isMockData ? "Mã thử nghiệm: " : "Mã góp ý: "}
                   <strong className="font-mono text-lg text-blue-700">{receipt.code}</strong>
                 </Text>
               </div>
 
               <Text className="text-gray-700 text-base leading-relaxed">
-                Vui lòng lưu mã này để tiện liên hệ với trung tâm.
+                {receipt.isMockData
+                  ? "Góp ý này chưa được gửi đến Trung tâm. Mã chỉ dùng để kiểm thử trên thiết bị."
+                  : "Vui lòng lưu mã này để tiện liên hệ với trung tâm."}
               </Text>
             </div>
 
