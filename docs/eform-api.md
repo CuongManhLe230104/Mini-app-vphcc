@@ -20,11 +20,13 @@ Tài liệu này là đặc tả đầy đủ để đội Backend (NestJS + Pri
 | `ATTACHED` | Phiếu đã đính kèm vào 1 lịch hẹn (`CONFIRMED`/`COMPLETED`) | Đặt lịch kèm `eformSubmissionId` hoặc gọi `/attach-eform` -> `ATTACHED`. Không cho phép gắn trùng vào lịch mới khác. |
 | `EXPIRED` | Phiếu quá hạn lưu giữ (retention), không thể gắn lịch | Cron dọn dẹp tự động (đề xuất 30 ngày với `DRAFT_READY`, ẩn/xóa PII theo chính sách). |
 
-### 2.2. Bảng dữ liệu gợi ý
+### 2.2. Bảng dữ liệu gợi ý (đồng bộ với `backend/prisma/schema.prisma` hiện có)
 
-- **`EformTemplate`**: `id`, `stt` (unique, 2 chữ số `"01".."41"`), `procedureId` (FK tới `Procedure`), `code`, `name`, `fieldSlug`, `fieldLabel`, `counterCode`, `hasForm`, `legalBasis`, `supportsInteractive`, `status` (`DRAFT` | `PENDING_REVIEW` | `PUBLISHED` | `ARCHIVED`), `folderUrl`, `publishedAt`, `updatedBy`.
-- **`EformFile`**: `id`, `templateId` (FK), `fileId`, `ext` (`"pdf"` — API công khai chỉ trả PDF), `kind` (`"blank"` | `"filled"` | `"guide"`), `branch`, `branchLabel`, `fileUrl`, `previewUrl`, `sortOrder`.
-- **`EformSubmission`**: `id`, `submissionCode` (unique, VD `EF-YYMM-XXXX`), `templateId` (FK), `stt`, `procedureId`, `ownerKey` (Zalo User ID đã xác minh tại backend hoặc `CitizenSession` được phép), `valuesJson` (JSON chứa các trường tờ khai — mã hóa ở tầng ứng dụng/DB nếu cần), `status` (`EformSubmissionStatus`), `attachedAppointmentId` (FK nullable tới `QueueAppointment`), `createdAt`, `expiresAt`.
+> Lưu ý: Toàn bộ khóa chính/khóa ngoại của `ProcedureField`, `Procedure`, `Citizen`, `Appointment` trong DB hiện hành đều là **UUID** (`@id @default(uuid())`), KHÔNG dùng chuỗi slug hay `"proc-01"` như trong mock.
+
+- **`EformTemplate`**: `id` (UUID), `stt` (unique, 2 chữ số `"01".."41"`), `procedureId` (UUID FK tới `Procedure`), `code`, `name`, `fieldId` (UUID FK tới `ProcedureField`), `fieldSlug`, `fieldLabel`, `counterCode`, `hasForm`, `legalBasis`, `supportsInteractive`, `status` (`DRAFT` | `PENDING_REVIEW` | `PUBLISHED` | `ARCHIVED`), `folderUrl`, `publishedAt`, `updatedBy`.
+- **`EformFile`**: `id` (UUID), `templateId` (UUID FK tới `EformTemplate`), `fileId`, `ext` (`"pdf"` — API công khai chỉ trả PDF), `kind` (`"blank"` | `"filled"` | `"guide"`), `branch`, `branchLabel`, `fileUrl`, `previewUrl`, `sortOrder`.
+- **`EformSubmission`**: `id` (UUID), `submissionCode` (unique, VD `EF-YYMM-XXXX`), `templateId` (UUID FK), `stt`, `procedureId` (UUID FK tới `Procedure`), `citizenId` (UUID FK tới `Citizen` — lấy trực tiếp từ `CitizenGuard` sẵn có ở `backend/src/queue/citizen.guard.ts`), `valuesJson` (JSON chứa các trường tờ khai — mã hóa ở tầng ứng dụng/DB nếu cần), `status` (`EformSubmissionStatus`), `attachedAppointmentId` (UUID FK nullable tới bảng **`Appointment`** hiện có), `createdAt`, `expiresAt`.
 
 ---
 
@@ -137,18 +139,24 @@ Tài liệu này là đặc tả đầy đủ để đội Backend (NestJS + Pri
     - Diện tích xây dựng (`buildArea`): có đủ 2 giá trị diện tích dương (tầng 1 và tổng sàn), VD `"90 m² / Tổng sàn 160 m²"`.
     - Các trường `select`: phải nằm trong danh sách `options` hợp lệ của schema.
 
-### 3.3. Tích hợp với module Đặt lịch (`queue`)
+### 3.3. Tích hợp với module Đặt lịch (`backend/src/queue/`)
 
-- **`GET /api/v1/queue/catalog`**: mỗi phần tử trong `counters[].fields[].procedures[]` trả thêm `stt`, `hasForm`, `pdfCount`, `supportsInteractive`, `shortName`, `counterCode`, `fieldSlug`, `fieldLabel`, `pdfFiles` để Mini App không phải tra bảng cục bộ.
+> ⚠️ **Lưu ý tương thích quan trọng với Backend hiện hành:**
+> 1. **`ValidationPipe` toàn cục (`backend/src/common/validation.pipe.ts`) bật `forbidNonWhitelisted: true`**: Bắt buộc phải thêm `@IsOptional() @IsUUID() eformSubmissionId?: string;` vào `CreateAppointmentDto` (`backend/src/queue/queue.dto.ts`) trước khi bật `VITE_ENABLE_EFORM=true`, nếu không mọi request đặt lịch có đính kèm phiếu sẽ trả `400 Bad Request`.
+> 2. **Tất cả ID đều là UUID**: `fieldId`, `procedureId`, `eformSubmissionId` gửi vào `queue` là UUID; `SubmissionItem` nên trả kèm cả `fieldId` (UUID) bên cạnh `fieldSlug`.
+> 3. **Đồng bộ danh mục thủ tục & slug lĩnh vực (`backend/prisma/seed.ts`)**: Seed hiện tại mới có **33 thủ tục** (thiếu 8 thủ tục trong bộ 41 TTHC, gồm 3 mẫu điền nhanh `#23` Trợ cấp hưu trí xã hội, `#34` GPXD có thời hạn, `#38` Thành lập hộ kinh doanh) và slug lĩnh vực thứ 4 đang là `sports` (mock eForm đang gọi là `education-sports`). Cần đồng bộ bảng `ProcedureField` & `Procedure` trước khi mở cờ `VITE_ENABLE_EFORM`.
+> 4. **Định dạng `contactPhone`**: `CreateAppointmentDto` dùng regex viết liền `/^(\+84|84|0)\d{8,10}$/`; frontend đã tự chuẩn hóa bỏ dấu cách/dấu chấm/gạch ngang trước khi gửi.
+
+- **`GET /api/v1/queue/catalog`**: mỗi phần tử trong `counters[].fields[].procedures[]` trả thêm `stt`, `hasForm`, `pdfCount`, `supportsInteractive`, `shortName`, `counterCode`, `fieldId`, `fieldSlug`, `fieldLabel`, `pdfFiles` để Mini App không phải tra bảng cục bộ.
 - **`POST /api/v1/queue/appointments`**:
-  - Chấp nhận trường tùy chọn `eformSubmissionId`.
-  - Backend phải kiểm tra trong cùng transaction: phiếu tồn tại, thuộc đúng `ownerKey`, có `status === "DRAFT_READY"`, khớp `procedureId` -> cập nhật phiếu sang `ATTACHED` và gán `attachedAppointmentId`.
+  - Chấp nhận trường tùy chọn `@IsOptional() @IsUUID() eformSubmissionId?: string` trong `CreateAppointmentDto`.
+  - Backend phải kiểm tra trong cùng transaction: phiếu tồn tại, thuộc đúng `citizenId` (từ `CitizenGuard`), có `status === "DRAFT_READY"`, khớp `procedureId` -> cập nhật phiếu sang `ATTACHED` và gán `attachedAppointmentId`.
 - **`POST /api/v1/queue/appointments/:id/attach-eform`**:
-  - Headers: `Authorization` (bắt buộc).
-  - Body: `{ "eformSubmissionId": "..." }`.
-  - Kiểm tra quyền sở hữu cả lịch hẹn lẫn phiếu, lịch hẹn đang `CONFIRMED`, phiếu đang `DRAFT_READY` và khớp thủ tục; cập nhật transaction rồi trả về bản ghi lịch hẹn kèm `eformSubmission`.
+  - Headers: `Authorization` (bắt buộc — dùng chung `CitizenGuard`).
+  - Body: `{ "eformSubmissionId": "<uuid>" }`.
+  - Kiểm tra quyền sở hữu cả lịch hẹn lẫn phiếu (`citizenId`), lịch hẹn đang `CONFIRMED`, phiếu đang `DRAFT_READY` và khớp thủ tục; cập nhật transaction rồi trả về bản ghi lịch hẹn kèm `eformSubmission`.
 - **`POST /api/v1/queue/appointments/:id/cancel`**: khi hủy lịch hẹn có gắn phiếu, tự động trả phiếu về trạng thái `DRAFT_READY` và `attachedAppointmentId = null`.
-- **`GET /api/v1/queue/mine`**: trả thêm `eformStt`, `supportsInteractiveEform`, và `eformSubmission` (có `values` vì đã xác thực chủ sở hữu).
+- **`GET /api/v1/queue/mine`**: trả thêm `eformStt`, `supportsInteractiveEform`, và `eformSubmission` (có `values` vì đã xác thực chủ sở hữu qua `CitizenGuard`).
 - **`GET /api/v1/queue/lookup/:code`** (công khai):
   - **Bảo mật PII:** Không trả `eformSubmission.values` (CCCD, tài khoản ngân hàng) cho truy vấn không có `Authorization` trùng chủ sở hữu — chỉ trả tóm tắt không nhạy cảm (`id`, `submissionCode`, `formTitle`, `status`).
 

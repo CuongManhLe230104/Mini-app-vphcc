@@ -351,6 +351,40 @@ test('Booking context consumes URL params once and rejects ATTACHED or mismatche
   assert.equal(consumed.has('procedure'), false);
   assert.equal(consumed.has('eformSubmissionId'), false);
   assert.equal(consumed.has('step'), false);
+
+  // Tương thích Backend thật (UUID fieldId & regex SĐT viết liền của CreateAppointmentDto)
+  const { normalizeBookingPhone, resolveFieldForSubmission } = await loadEsm('src/features/eforms/helpers.js');
+  const uuidFields = [
+    {
+      id: '11111111-1111-4111-8111-111111111111',
+      slug: 'civil',
+      procedures: [{ id: '22222222-2222-4222-8222-222222222222' }],
+    },
+    {
+      id: '33333333-3333-4333-8333-333333333333',
+      slug: 'sports',
+      procedures: [{ id: '44444444-4444-4444-8444-444444444444' }],
+    },
+  ];
+  const bySlug = resolveFieldForSubmission(uuidFields, {
+    fieldSlug: 'civil',
+    procedureId: '22222222-2222-4222-8222-222222222222',
+  });
+  assert.equal(bySlug.field.id, '11111111-1111-4111-8111-111111111111');
+  assert.equal(bySlug.procedure.id, '22222222-2222-4222-8222-222222222222');
+
+  // Fallback theo procedureId khi slug khác tên (VD: education-sports vs sports)
+  const byProc = resolveFieldForSubmission(uuidFields, {
+    fieldSlug: 'education-sports',
+    procedureId: '44444444-4444-4444-8444-444444444444',
+  });
+  assert.equal(byProc.field.id, '33333333-3333-4333-8333-333333333333');
+
+  const backendPhoneRegex = /^(\+84|84|0)\d{8,10}$/;
+  assert.equal(normalizeBookingPhone('0912 345 678'), '0912345678');
+  assert.equal(normalizeBookingPhone('+84 912-345.678'), '+84912345678');
+  assert.match(normalizeBookingPhone('0912 345 678'), backendPhoneRegex);
+  assert.match(normalizeBookingPhone('+84 (912) 345-678'), backendPhoneRegex);
 });
 
 test('PDF asset loader evicts failed promises from cache and recovers when network returns', async () => {

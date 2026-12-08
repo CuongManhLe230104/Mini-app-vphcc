@@ -8,7 +8,12 @@ import EformPreviewModal from "../features/eforms/components/eform-preview-modal
 import EformQuickFillModal from "../features/eforms/components/eform-quick-fill-modal";
 import QueueEformSection from "../features/eforms/components/queue-eform-section";
 import { getInteractiveSchema } from "../features/eforms/schemas";
-import { consumeBookingContext, resolveBookingContext } from "../features/eforms/helpers";
+import {
+  consumeBookingContext,
+  normalizeBookingPhone,
+  resolveBookingContext,
+  resolveFieldForSubmission,
+} from "../features/eforms/helpers";
 import { isEformEnabled, isQueueEnabled } from "../features/flags";
 import { api } from "../services/api";
 import { authedApi, authedRequest } from "../services/api/citizen-auth";
@@ -235,7 +240,7 @@ function QueueBookingFlowPage() {
       setContactName(prev => prev || String(sub.values[schema.contactNameKey]).trim());
     }
     if (schema?.contactPhoneKey && sub.values?.[schema.contactPhoneKey]) {
-      setContactPhone(prev => prev || String(sub.values[schema.contactPhoneKey]).trim());
+      setContactPhone(prev => prev || normalizeBookingPhone(sub.values[schema.contactPhoneKey]));
     }
   }, []);
 
@@ -320,7 +325,7 @@ function QueueBookingFlowPage() {
             date: selectedDate,
             slot: selectedSlot,
             contactName: contactName.trim(),
-            contactPhone: contactPhone.trim() || undefined,
+            contactPhone: normalizeBookingPhone(contactPhone) || undefined,
             eformSubmissionId: eformEnabled && attachedEform?.id ? attachedEform.id : undefined,
           },
           { "Idempotency-Key": apptIdemRef.current },
@@ -1357,8 +1362,17 @@ function QueueBookingFlowPage() {
             onClose={() => setPreviewSubmission(null)}
             onBookWithEform={(sub) => {
               setPreviewSubmission(null);
-              setSelectedFieldId(sub.fieldSlug);
-              setSelectedProcedureId(sub.procedureId);
+              if (sub.status !== "DRAFT_READY") {
+                openSnackbar({ text: "Phiếu này đã được gắn lịch hoặc không còn sẵn sàng.", type: "error" });
+                return;
+              }
+              const { field, procedure } = resolveFieldForSubmission(allFields, sub);
+              if (!field) {
+                openSnackbar({ text: "Lĩnh vực của phiếu chưa được phân công quầy tiếp nhận.", type: "error" });
+                return;
+              }
+              setSelectedFieldId(field.id);
+              setSelectedProcedureId(procedure?.id || "");
               setAttachedEform(sub);
               applyEformContactDefaults(sub);
               switchTab("book");

@@ -40,8 +40,13 @@ export function consumeBookingContext(params) {
 export function resolveBookingContext(params, fields, submissions = []) {
   const submissionId = params.get("eformSubmissionId");
   const candidate = submissions.find((item) => item.id === submissionId);
-  const fieldKey = params.get("field") || candidate?.fieldSlug;
-  const field = fields.find((item) => item.id === fieldKey || item.slug === fieldKey);
+  const fieldKey = params.get("field") || candidate?.fieldId || candidate?.fieldSlug;
+  const field = fields.find(
+    (item) =>
+      item.id === fieldKey ||
+      item.slug === fieldKey ||
+      (candidate?.procedureId && (item.procedures || []).some((p) => p.id === candidate.procedureId)),
+  );
   const procedureId = params.get("procedure") || candidate?.procedureId;
   const procedure = field?.procedures?.find((item) => item.id === procedureId);
   const submission = candidate?.status === "DRAFT_READY" &&
@@ -54,6 +59,31 @@ export function resolveBookingContext(params, fields, submissions = []) {
       ? "Phiếu không còn sẵn sàng hoặc không khớp thủ tục. Vui lòng chọn lại phiếu."
       : "",
   };
+}
+
+/**
+ * Tìm lĩnh vực (UUID) và thủ tục tương ứng trong danh mục /queue/catalog cho một phiếu eForm.
+ * Tránh truyền fieldSlug vào API backend vốn yêu cầu fieldId là UUID.
+ */
+export function resolveFieldForSubmission(fields, submission) {
+  if (!submission || !Array.isArray(fields)) return { field: null, procedure: null };
+  const field =
+    fields.find(
+      (item) =>
+        (submission.fieldId && item.id === submission.fieldId) ||
+        (submission.fieldSlug && item.slug === submission.fieldSlug) ||
+        (submission.procedureId && (item.procedures || []).some((p) => p.id === submission.procedureId)),
+    ) || null;
+  const procedure =
+    field?.procedures?.find((p) => p.id === submission.procedureId) || null;
+  return { field, procedure };
+}
+
+/**
+ * Chuẩn hóa số điện thoại gửi sang POST /queue/appointments khớp CreateAppointmentDto (/^(\+84|84|0)\d{8,10}$/).
+ */
+export function normalizeBookingPhone(raw) {
+  return String(raw ?? "").replace(/[\s.\-()]/g, "").trim();
 }
 
 /** Lấy số thứ tự eForm (stt) từ metadata thủ tục / lịch hẹn do API trả về. */
