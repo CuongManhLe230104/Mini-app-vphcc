@@ -95,10 +95,62 @@ export async function callHotline(phoneNumber) {
   return openPhone({ phoneNumber });
 }
 
-/** Mở webview cổng dịch vụ công chính thức */
+/** Kiểm tra ứng dụng có đang chạy trong môi trường Zalo Mini App thật hay trình duyệt dev */
+export function isRunningInZalo() {
+  if (typeof window === "undefined") return false;
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+  return Boolean(window.ZaloJavaScriptInterface || /Zalo/i.test(ua));
+}
+
+/** Mở webview cổng dịch vụ công / tài liệu chính thức (chỉ fallback tab mới khi chạy trình duyệt dev) */
 export async function openServicePortal(url) {
   if (!url || !/^https:\/\//i.test(url)) throw new Error("Đường dẫn dịch vụ chưa được cấu hình hợp lệ");
-  return openWebview({ url });
+  try {
+    return await openWebview({ url });
+  } catch (err) {
+    if (!isRunningInZalo() && typeof window !== "undefined" && typeof window.open === "function") {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return undefined;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Lưu hoặc chia sẻ tệp PDF đã tạo từ client.
+ * - Trình duyệt thường: tải trực tiếp qua Blob URL.
+ * - Zalo WebView: WebView thường chặn <a download> với Blob, nên ưu tiên Web Share API nếu thiết bị hỗ trợ;
+ *   nếu không hỗ trợ sẽ báo rõ cho người dân thay vì giả lập tải thành công.
+ */
+export async function savePdfFile(pdfBytes, filename) {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return { filename, mode: "noop" };
+  }
+  const blob = new Blob([pdfBytes], { type: "application/pdf" });
+
+  if (isRunningInZalo()) {
+    if (typeof File !== "undefined" && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      const file = new File([blob], filename, { type: "application/pdf" });
+      if (typeof navigator.canShare !== "function" || navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return { filename, mode: "share" };
+      }
+    }
+    throw new Error(
+      "Zalo trên thiết bị này chưa hỗ trợ tải trực tiếp tệp PDF tạo tại máy. Bạn có thể xem trước ở trên hoặc mở bản PDF gốc trên Google Drive.",
+    );
+  }
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return { filename, mode: "download" };
 }
 
 /** Chọn ảnh — tệp lưu qua backend riêng */
