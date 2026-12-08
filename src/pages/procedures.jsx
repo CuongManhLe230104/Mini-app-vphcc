@@ -4,11 +4,13 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Box, Header, Icon, Input, Page, Text } from "zmp-ui";
 import { useZaloAction } from "../components/use-zalo-action";
+import { isEformEnabled } from "../features/flags";
 import { openServicePortal } from "../services/zalo";
 
 function ProceduresPage() {
   const navigate = useNavigate();
   const runZaloAction = useZaloAction();
+  const eformEnabled = isEformEnabled();
   const [search, setSearch] = useState("");
   const [activeField, setActiveField] = useState("all");
   const [page, setPage] = useState(1);
@@ -20,11 +22,7 @@ function ProceduresPage() {
   const filtered = resource.data?.data || [];
 
   function handleSelectProcedure(proc) {
-    if (proc.sourceUrl) {
-      runZaloAction(() => openServicePortal(proc.sourceUrl));
-    } else {
-      navigate(`/procedures/${proc.id}`);
-    }
+    navigate(`/procedures/${proc.id}`);
   }
 
   // Nhóm thủ tục theo lĩnh vực để hiển thị rõ theo từng danh mục
@@ -77,6 +75,26 @@ function ProceduresPage() {
           ))}
         </div>
 
+        {/* Đường dẫn nhanh tới Kho phiếu eForm (chỉ hiển thị khi tính năng eForm được bật) */}
+        {eformEnabled && (
+          <div className="mx-4 mb-3">
+            <button
+              type="button"
+              onClick={() => navigate("/eforms")}
+              className="w-full min-h-[48px] bg-gradient-to-r from-purple-600 to-blue-600 text-white rounded-xl px-4 py-2.5 flex items-center justify-between gap-2 shadow-sm active:opacity-85"
+            >
+              <div className="flex items-center gap-2.5 text-left">
+                <Icon icon="zi-file" size={20} />
+                <div>
+                  <div className="text-base font-bold leading-tight">Kho phiếu eForm (PDF)</div>
+                  <div className="text-xs text-purple-100">Xem mẫu PDF trống, ví dụ điền sẵn & đặt lịch</div>
+                </div>
+              </div>
+              <Icon icon="zi-chevron-right" size={18} />
+            </button>
+          </div>
+        )}
+
         {/* Danh sách theo danh mục lĩnh vực */}
         <RemoteState {...fieldResource} />
         {resource.loading || resource.error ? (
@@ -102,47 +120,74 @@ function ProceduresPage() {
                 </div>
 
                 {group.items.map((proc) => (
-                  <button
+                  <div
                     key={proc.id}
-                    type="button"
-                    className="w-full bg-white rounded-xl p-4 text-left shadow-sm border border-gray-100 active:opacity-75 transition-opacity"
-                    onClick={() => handleSelectProcedure(proc)}
+                    className="w-full bg-white rounded-xl p-4 text-left shadow-sm border border-gray-100"
                   >
-                    <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5">
-                        <Icon icon="zi-list-1" className="text-blue-600" size={20} />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                          {proc.code && (
-                            <span className="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded font-mono font-medium">
-                              Mã TTHC: {proc.code}
-                            </span>
-                          )}
-                          {proc.field?.label && (
-                            <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-medium">
-                              {proc.field.label}
-                            </span>
-                          )}
+                    <button
+                      type="button"
+                      className="w-full text-left active:opacity-75 transition-opacity"
+                      onClick={() => handleSelectProcedure(proc)}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5">
+                          <Icon icon="zi-list-1" className="text-blue-600" size={20} />
                         </div>
-                        <Text className="text-gray-900 font-semibold text-base leading-snug">
-                          {proc.name}
-                        </Text>
-                        {proc.submission && (
-                          <Text className="text-gray-600 text-sm mt-1 leading-relaxed">
-                            {proc.submission}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                            {proc.code && (
+                              <span className="text-xs bg-gray-100 text-gray-700 px-2 py-0.5 rounded font-mono font-medium">
+                                Mã TTHC: {proc.code}
+                              </span>
+                            )}
+                            {proc.field?.label && (
+                              <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-medium">
+                                {proc.field.label}
+                              </span>
+                            )}
+                            {eformEnabled && proc.eform?.supportsInteractive ? (
+                              <span className="text-xs bg-teal-100 text-teal-800 px-2 py-0.5 rounded font-bold whitespace-nowrap">
+                                Điền eForm & Đặt lịch
+                              </span>
+                            ) : eformEnabled && proc.eform?.hasForm ? (
+                              <span className="text-xs bg-purple-50 text-purple-700 px-2 py-0.5 rounded font-semibold whitespace-nowrap">
+                                Có mẫu PDF
+                              </span>
+                            ) : null}
+                          </div>
+                          <Text className="text-gray-900 font-semibold text-base leading-snug">
+                            {proc.name}
                           </Text>
-                        )}
-                        <div className="mt-2.5 pt-2 border-t border-gray-100 flex items-center justify-between">
-                          <span className="text-blue-600 text-xs font-semibold flex items-center gap-1">
-                            <Icon icon="zi-send-solid" size={13} />
-                            Nộp hồ sơ trực tuyến (Cổng DVC Quốc gia)
-                          </span>
-                          <Icon icon="zi-chevron-right" className="text-blue-500 flex-shrink-0" size={16} />
+                          {proc.submission && (
+                            <Text className="text-gray-600 text-sm mt-1 leading-relaxed">
+                              {proc.submission}
+                            </Text>
+                          )}
                         </div>
                       </div>
+                    </button>
+
+                    <div className="mt-3 pt-2.5 border-t border-gray-100 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/procedures/${proc.id}`)}
+                        className="min-w-0 min-h-[44px] px-2.5 py-2 bg-blue-50 text-blue-700 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 leading-tight text-center active:opacity-80"
+                      >
+                        <Icon icon="zi-file" size={15} className="flex-shrink-0" />
+                        <span>{eformEnabled && proc.eform ? "Chi tiết & PDF" : "Xem chi tiết"}</span>
+                      </button>
+                      {proc.sourceUrl && (
+                        <button
+                          type="button"
+                          onClick={() => runZaloAction(() => openServicePortal(proc.sourceUrl))}
+                          className="min-w-0 min-h-[44px] px-2.5 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 leading-tight text-center active:opacity-80"
+                        >
+                          <Icon icon="zi-send-solid" size={15} className="flex-shrink-0" />
+                          <span>Nộp DVCQG</span>
+                        </button>
+                      )}
                     </div>
-                  </button>
+                  </div>
                 ))}
               </div>
             ))}

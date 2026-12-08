@@ -8,7 +8,9 @@ import { Box, Button, Header, Icon, Page, Text } from "zmp-ui";
 
 import { callHotline, openServicePortal, openZaloChat } from "../services/zalo";
 import Logo from "../components/logo";
+import MockModeBanner from "../components/mock-mode-banner";
 import { useZaloAction } from "../components/use-zalo-action";
+import { isEformEnabled } from "../features/flags";
 
 const FEEDBACK_PORTAL_URL = "https://dichvucong.gov.vn/nop-phan-anh-kien-nghi?typeInapp=1";
 const FEEDBACK_SEARCH_URL = "https://vpcp.dichvucong.gov.vn/p/phananhkiennghi/pakn-search.html";
@@ -33,6 +35,14 @@ const QUICK_SERVICES = [
     color: "bg-teal-50 text-teal-600",
     action: "nav",
     to: "/queue",
+  },
+  {
+    label: "Phiếu eForm",
+    icon: "zi-file",
+    color: "bg-purple-50 text-purple-600",
+    action: "nav",
+    to: "/eforms",
+    requiresEform: true,
   },
   { label: "Hỏi đáp", icon: "zi-help-circle", color: "bg-blue-50 text-blue-600", action: "nav", to: "/faqs" },
   {
@@ -107,6 +117,8 @@ function HomePage() {
   const postsResource = useApiResource("/posts?limit=3");
   const posts = (postsResource.data?.data || []).map(p => ({ ...p, type: p.type.toLowerCase() }));
   const highlighted = posts.filter((p) => p.isHighlighted).slice(0, 3);
+  const eformEnabled = isEformEnabled();
+  const visibleQuickServices = QUICK_SERVICES.filter((svc) => !svc.requiresEform || eformEnabled);
 
   function handleQuickService(svc) {
     if (svc.action === "nav") navigate(svc.to);
@@ -134,13 +146,19 @@ function HomePage() {
         </div>
 
         <RemoteState {...centerResource} />
+        <MockModeBanner
+          onReset={() => {
+            centerResource.reload();
+            postsResource.reload();
+          }}
+        />
         {/* Tiện ích nhanh */}
         <Box className="mx-4 -mt-4 bg-white rounded-2xl shadow-sm px-4 py-4">
           <Text className="text-gray-800 font-semibold text-base mb-3">
             Dịch vụ nhanh
           </Text>
           <div className="grid grid-cols-3 gap-3">
-            {QUICK_SERVICES.map((svc) => (
+            {visibleQuickServices.map((svc) => (
               <button
                 key={svc.label}
                 className="flex flex-col items-center gap-1.5 py-3 px-2 rounded-xl active:opacity-70 transition-opacity"
