@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { api, resolveMediaUrl } from "../services/api";
 import { useToast } from "../contexts/ToastContext";
 import { useAuth } from "../contexts/AuthContext";
+import { isSamplePost, parsePostContent, parseYouTubeUrl } from "../utils/postFormat";
 
 const STATUS_MAP = {
   DRAFT:     { label: "Nháp",       cls: "badge-neutral" },
@@ -22,6 +23,210 @@ function PostBadge({ status }) {
   return <span className={`badge ${s.cls}`}>{s.label}</span>;
 }
 
+function AdminPostContent({ content }) {
+  if (typeof content !== "string" || !content.trim()) {
+    return <p style={{ color: "#94a3b8", fontStyle: "italic" }}>Chưa có nội dung</p>;
+  }
+  const blocks = parsePostContent(content);
+  if (blocks.length === 0) {
+    return (
+      <p style={{ fontSize: 16, lineHeight: 1.6, color: "#1e293b", whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 }}>
+        {content}
+      </p>
+    );
+  }
+  return (
+    <div>
+      {blocks.map((block, idx) => {
+        if (block.type === "heading") {
+          return (
+            <h3
+              key={idx}
+              style={{
+                fontSize: 18,
+                lineHeight: 1.35,
+                fontWeight: 700,
+                color: "#0f172a",
+                margin: idx === 0 ? "0 0 8px" : "20px 0 8px",
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+              }}
+            >
+              {block.text}
+            </h3>
+          );
+        }
+        if (block.type === "list") {
+          return (
+            <ul
+              key={idx}
+              style={{
+                paddingLeft: 20,
+                margin: "10px 0",
+                fontSize: 16,
+                lineHeight: 1.6,
+                color: "#1e293b",
+              }}
+            >
+              {block.items.map((item, i) => (
+                <li key={i} style={{ marginBottom: 6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                  {item}
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        if (block.type === "callout") {
+          return (
+            <div
+              key={idx}
+              style={{
+                background: "#fffbeb",
+                borderLeft: "4px solid #f59e0b",
+                borderRadius: "0 8px 8px 0",
+                padding: "10px 14px",
+                margin: "12px 0",
+                fontSize: 16,
+                lineHeight: 1.6,
+                color: "#1e293b",
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+              }}
+            >
+              <strong style={{ color: "#78350f" }}>
+                {block.label}
+                {block.separator}
+              </strong>
+              {block.text}
+            </div>
+          );
+        }
+        if (block.type === "step") {
+          return (
+            <p
+              key={idx}
+              style={{
+                margin: "12px 0 6px",
+                fontSize: 16,
+                lineHeight: 1.6,
+                color: "#1e293b",
+                whiteSpace: "pre-wrap",
+                overflowWrap: "anywhere",
+              }}
+            >
+              <strong style={{ color: "#1e3a8a" }}>
+                {block.label}
+                {block.separator}
+              </strong>
+              {block.text}
+            </p>
+          );
+        }
+        return (
+          <p
+            key={idx}
+            style={{
+              margin: "10px 0",
+              fontSize: 16,
+              lineHeight: 1.6,
+              color: "#1e293b",
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {block.lines.join("\n")}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function PostMiniAppPreview({ data }) {
+  const tags = Array.isArray(data.tags)
+    ? data.tags
+    : String(data.tags || "").split(",").map(t => t.trim()).filter(Boolean);
+  const isVideo = data.type === "VIDEO";
+  const parsedVideo = isVideo ? parseYouTubeUrl(data.videoUrl) : { status: "empty" };
+  const hasValidVideo = isVideo && parsedVideo.status === "valid";
+  const showSample = isSamplePost(data);
+
+  return (
+    <div style={{ maxWidth: 430, margin: "0 auto", background: "#f8fafc", padding: 16, borderRadius: 16, border: "1px solid #e2e8f0" }}>
+      <div style={{ background: "#ffffff", borderRadius: 16, padding: 20, boxShadow: "0 1px 3px rgba(15,23,42,0.08)" }}>
+        <div style={{ marginBottom: 10 }}>
+          <span className="badge badge-primary">{TYPE_MAP[data.type]?.label || data.type}</span>
+        </div>
+        <h2 style={{ fontSize: 20, lineHeight: 1.35, fontWeight: 700, color: "#0f172a", margin: "0 0 10px", overflowWrap: "anywhere" }}>
+          {data.title || "(Chưa nhập tiêu đề)"}
+        </h2>
+        {data.summary && (
+          <p style={{ fontSize: 15, lineHeight: 1.55, color: "#475569", fontStyle: "italic", margin: "0 0 14px", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {data.summary}
+          </p>
+        )}
+
+        {!hasValidVideo && data.thumbnail && (
+          <img
+            src={resolveMediaUrl(data.thumbnail)}
+            alt="Ảnh đại diện bài viết"
+            style={{ width: "100%", maxHeight: 240, objectFit: "cover", borderRadius: 12, marginBottom: 14, display: "block" }}
+          />
+        )}
+
+        {isVideo && parsedVideo.status === "valid" && (
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ position: "relative", width: "100%", aspectRatio: "16 / 9", minHeight: 200, borderRadius: 12, overflow: "hidden", background: "#0f172a", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", color: "#fff", textAlign: "center", padding: 16 }}>
+              {data.thumbnail && (
+                <img
+                  src={resolveMediaUrl(data.thumbnail)}
+                  alt=""
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: 0.45 }}
+                />
+              )}
+              <div style={{ position: "relative", zIndex: 1 }}>
+                <div style={{ display: "inline-block", background: "#dc2626", color: "#fff", padding: "8px 18px", borderRadius: 999, fontWeight: 600, fontSize: 14, marginBottom: 8 }}>
+                  ▶ Xem video
+                </div>
+                <div style={{ fontSize: 12, color: "#e2e8f0" }}>
+                  YouTube ID: <code>{parsedVideo.videoId}</code>
+                </div>
+              </div>
+            </div>
+            <p style={{ fontSize: 12, color: "#475569", margin: "6px 0 0" }}>
+              Liên kết hợp lệ về định dạng. Cần kiểm tra quyền cho phép nhúng thực tế trên Zalo Mini App.
+            </p>
+          </div>
+        )}
+
+        {isVideo && parsedVideo.status === "invalid" && (
+          <div style={{ marginBottom: 14, padding: 12, borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: 13 }}>
+            <strong>Lỗi định dạng URL video:</strong> {parsedVideo.error}
+          </div>
+        )}
+
+        <AdminPostContent content={data.content} />
+
+        {tags.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 18, paddingTop: 14, borderTop: "1px solid #f1f5f9" }}>
+            {tags.map((tag) => (
+              <span key={tag} style={{ background: "#f1f5f9", color: "#64748b", fontSize: 12, padding: "4px 10px", borderRadius: 999 }}>
+                #{tag}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {showSample && (
+        <div style={{ marginTop: 10, background: "#fefce8", border: "1px solid #fde047", borderRadius: 10, padding: 10, textAlign: "center", fontSize: 12, color: "#854d0e" }}>
+          ⚠️ Nội dung mẫu — chưa qua quy trình duyệt chính thức
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ───── Post Form Modal ─────
 function PostFormModal({ item, onClose, onSaved }) {
   const { success: toastOk, error: toastErr } = useToast();
@@ -40,6 +245,8 @@ function PostFormModal({ item, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [imageError, setImageError] = useState("");
+  const [previewMode, setPreviewMode] = useState(false);
+  const videoCheck = form.type === "VIDEO" ? parseYouTubeUrl(form.videoUrl) : { status: "empty" };
   const handleImage = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -65,10 +272,18 @@ function PostFormModal({ item, onClose, onSaved }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (uploading || saving) return;
+    if (form.type === "VIDEO" && videoCheck.status === "invalid") {
+      toastErr(videoCheck.error);
+      setPreviewMode(false);
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         ...form,
+        videoUrl: form.type === "VIDEO"
+          ? (videoCheck.status === "valid" ? videoCheck.canonicalUrl : "")
+          : "",
         tags: form.tags.split(",").map(t => t.trim()).filter(Boolean),
       };
       if (isEdit) {
@@ -88,10 +303,27 @@ function PostFormModal({ item, onClose, onSaved }) {
       <div className="modal modal-lg">
         <div className="modal-header">
           <div className="modal-title">{isEdit ? "Xem / Soạn lại bài viết" : "Soạn bài mới"}</div>
-          <button className="modal-close" disabled={uploading || saving} onClick={onClose}>×</button>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${previewMode ? "btn-primary" : "btn-ghost"}`}
+              onClick={() => setPreviewMode(v => !v)}
+            >
+              {previewMode ? "Quay lại soạn thảo" : "Xem trước Mini App"}
+            </button>
+            <button className="modal-close" disabled={uploading || saving} onClick={onClose}>×</button>
+          </div>
         </div>
         <form onSubmit={handleSubmit} style={{ display: "contents" }}>
           <div className="modal-body">
+            {previewMode ? (
+              <div>
+                <p style={{ fontSize: 13, color: "#475569", marginTop: 0, marginBottom: 12 }}>
+                  Bản xem trước mô phỏng hiển thị trên Zalo Mini App. Bản đang soạn chỉ công khai sau khi được duyệt.
+                </p>
+                <PostMiniAppPreview data={form} />
+              </div>
+            ) : (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               <div className="form-group">
                 <label className="form-label required">Loại bài</label>
@@ -116,6 +348,9 @@ function PostFormModal({ item, onClose, onSaved }) {
               <div className="form-group" style={{ gridColumn: "1 / -1" }}>
                 <label className="form-label required">Nội dung</label>
                 <textarea className="form-textarea" value={form.content} onChange={set("content")} required rows={8} placeholder="Nội dung bài viết..." />
+                <div style={{ marginTop: 8, padding: "10px 12px", borderRadius: 8, background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: 13, color: "#475569", lineHeight: 1.55 }}>
+                  <strong>Quy ước định dạng trên Mini App:</strong> Nhấn <code>Enter</code> để xuống dòng, để một dòng trống giữa các đoạn; bắt đầu dòng bằng <code>1. Tên mục</code> để nhấn đậm tiêu đề mục; dùng <code>- </code> hoặc <code>• </code> ở đầu dòng cho danh sách gạch đầu dòng; dùng <code>Lưu ý:</code>, <code>Cách 1:</code>, <code>Bước 1:</code> ở đầu dòng để nhấn mạnh.
+                </div>
               </div>
               <div className="form-group">
                 <label className="form-label" htmlFor="post-image">Ảnh đại diện bài viết</label>
@@ -134,8 +369,24 @@ function PostFormModal({ item, onClose, onSaved }) {
               </div>
               {form.type === "VIDEO" && (
                 <div className="form-group">
-                  <label className="form-label">URL video</label>
-                  <input className="form-input" value={form.videoUrl} onChange={set("videoUrl")} placeholder="https://youtube.com/..." type="url" />
+                  <label className="form-label">URL video YouTube</label>
+                  <input className="form-input" value={form.videoUrl} onChange={set("videoUrl")} placeholder="https://youtu.be/... hoặc https://www.youtube.com/watch?v=..." type="text" />
+                  <p style={{ fontSize: 12, color: "#64748b", marginTop: 6 }}>
+                    Hỗ trợ liên kết video YouTube dạng <code>youtu.be/</code>, <code>watch?v=</code>, <code>shorts/</code> hoặc <code>embed/</code>.
+                  </p>
+                  {videoCheck.status === "valid" && (
+                    <div role="status" style={{ marginTop: 8, padding: "8px 10px", borderRadius: 8, background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", fontSize: 12.5, lineHeight: 1.5 }}>
+                      <div><strong>Định dạng liên kết hợp lệ</strong> · Mã video: <code>{videoCheck.videoId}</code></div>
+                      <div style={{ color: "#3f6212", marginTop: 2 }}>
+                        Lưu ý: Hệ thống chỉ kiểm tra định dạng liên kết. Quyền cho phép nhúng trong Zalo phụ thuộc cài đặt của chủ video trên YouTube và cần kiểm tra trên thiết bị thật.
+                      </div>
+                    </div>
+                  )}
+                  {videoCheck.status === "invalid" && (
+                    <p role="alert" style={{ marginTop: 8, color: "#b91c1c", fontSize: 13 }}>
+                      <strong>Lỗi định dạng link:</strong> {videoCheck.error}
+                    </p>
+                  )}
                 </div>
               )}
               <div className="form-group">
@@ -145,10 +396,11 @@ function PostFormModal({ item, onClose, onSaved }) {
                 </label>
               </div>
             </div>
+            )}
           </div>
           <div className="modal-footer">
             <button type="button" className="btn btn-ghost" disabled={uploading || saving} onClick={onClose}>Hủy</button>
-            <button type="submit" className="btn btn-primary" disabled={saving || uploading}>
+            <button type="submit" className="btn btn-primary" disabled={saving || uploading || (form.type === "VIDEO" && videoCheck.status === "invalid")}>
               {saving ? "Đang lưu..." : "Lưu nháp"}
             </button>
           </div>
@@ -345,24 +597,37 @@ export default function PostsPage() {
         )}
       </div>
 
-      {modal?.type === "preview" && (
+      {modal?.type === "preview" && (() => {
+        const current = modal.item.revision || modal.item;
+        const videoCheck = current.type === "VIDEO" ? parseYouTubeUrl(current.videoUrl) : { status: "empty" };
+        return (
         <div className="modal-overlay"><div className="modal modal-lg" role="dialog" aria-modal="true" aria-label="Xem nội dung duyệt">
           <div className="modal-header"><div className="modal-title">Nội dung đang quản lý — phiên bản {modal.item.version}</div><button className="modal-close" onClick={() => setModal(null)}>×</button></div>
           <div className="modal-body">
-            {modal.item.revision && <p>Bản sửa bên dưới chưa thay thế nội dung đang công khai.</p>}
-            <h2>{(modal.item.revision || modal.item).title}</h2><p>{(modal.item.revision || modal.item).summary}</p>
-            <div style={{ whiteSpace: "pre-wrap" }}>{(modal.item.revision || modal.item).content}</div>
-            <p>Loại: {(modal.item.revision || modal.item).type} · Nổi bật: {(modal.item.revision || modal.item).isHighlighted ? "Có" : "Không"}</p>
-            <p>Nhãn: {((modal.item.revision || modal.item).tags || []).join(", ")}</p>
-            {(modal.item.revision || modal.item).thumbnail && <img
-              src={resolveMediaUrl((modal.item.revision || modal.item).thumbnail)} alt="Ảnh đại diện chờ duyệt"
-              style={{ maxWidth: "100%", maxHeight: 300, objectFit: "contain" }} />}
-            <p>Video: {(modal.item.revision || modal.item).videoUrl || "Không có"}</p>
-            {modal.item.revision && <details><summary>Bản đang công khai</summary><h3>{modal.item.title}</h3><div style={{ whiteSpace: "pre-wrap" }}>{modal.item.content}</div></details>}
+            {modal.item.revision && (
+              <p style={{ marginTop: 0, padding: "8px 12px", borderRadius: 8, background: "#fefce8", border: "1px solid #fde047", color: "#854d0e", fontSize: 13 }}>
+                Bản sửa bên dưới chưa thay thế nội dung đang công khai cho đến khi được duyệt.
+              </p>
+            )}
+            <p style={{ fontSize: 13, color: "#475569", marginTop: 0 }}>
+              Loại: <strong>{TYPE_MAP[current.type]?.label || current.type}</strong> · Nổi bật: <strong>{current.isHighlighted ? "Có" : "Không"}</strong> · Video: {current.videoUrl ? <code>{current.videoUrl}</code> : "Không có"}
+              {videoCheck.status === "valid" && ` (Hợp lệ · ID: ${videoCheck.videoId})`}
+              {videoCheck.status === "invalid" && ` (Lỗi định dạng: ${videoCheck.error})`}
+            </p>
+            <PostMiniAppPreview data={current} />
+            {modal.item.revision && (
+              <details style={{ marginTop: 16 }}>
+                <summary style={{ cursor: "pointer", fontWeight: 600 }}>Xem bản đang công khai hiện tại</summary>
+                <div style={{ marginTop: 12 }}>
+                  <PostMiniAppPreview data={modal.item} />
+                </div>
+              </details>
+            )}
           </div>
           <div className="modal-footer"><button className="btn btn-ghost" onClick={() => setModal(null)}>Đóng</button></div>
         </div></div>
-      )}
+        );
+      })()}
       {modal?.type === "delete" && (
         <div className="modal-overlay">
           <div className="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="delete-post-title">
