@@ -37,6 +37,8 @@ const AUDIT_ACTION_LABELS = {
   POST_EDIT: "Cập nhật bài viết",
   POST_SUBMIT: "Gửi duyệt bài viết",
   POST_PUBLISH: "Phê duyệt & đăng bài",
+  POST_PUBLISH_DIRECT: "Đăng bài trực tiếp",
+  POST_UPDATE_LIVE: "Cập nhật bài viết trực tiếp",
   POST_REJECT: "Từ chối bài viết",
   POST_ARCHIVE: "Lưu trữ bài viết",
   CENTER_CREATE: "Khởi tạo thông tin Trung tâm",
@@ -236,13 +238,24 @@ export default function DashboardPage() {
       accent: "#00B14F",
       to: "/posts",
     },
-    {
-      label: "Bài viết chờ duyệt & Nháp",
-      value: data.pendingCount,
-      sub: `${data.pendingCount} chờ duyệt · ${data.draftCount} bản nháp`,
-      accent: "#FF6B00",
-      to: "/posts",
-    },
+    isSuperAdmin
+      ? {
+          label: data.pendingCount > 0 ? "Bài nháp & Chờ duyệt cũ" : "Bài viết nháp",
+          value: data.pendingCount > 0 ? data.draftCount + data.pendingCount : data.draftCount,
+          sub:
+            data.pendingCount > 0
+              ? `${data.draftCount} bản nháp · ${data.pendingCount} chờ duyệt cũ`
+              : "Chưa công khai trên Mini App",
+          accent: "#FF6B00",
+          to: "/posts",
+        }
+      : {
+          label: "Bài viết chờ duyệt & Nháp",
+          value: data.pendingCount,
+          sub: `${data.pendingCount} chờ duyệt · ${data.draftCount} bản nháp`,
+          accent: "#FF6B00",
+          to: "/posts",
+        },
     {
       label: "Văn bản niêm yết công khai",
       value: data.noticesTotal,

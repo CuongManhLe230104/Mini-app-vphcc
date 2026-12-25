@@ -228,9 +228,11 @@ function PostMiniAppPreview({ data }) {
 }
 
 // ───── Post Form Modal ─────
-function PostFormModal({ item, onClose, onSaved }) {
+function PostFormModal({ item, isSuperAdmin, onClose, onSaved }) {
   const { success: toastOk, error: toastErr } = useToast();
   const isEdit = Boolean(item?.id);
+  const isLivePublished = isEdit && item?.status === "PUBLISHED";
+  const isPendingState = isEdit && (item?.revisionStatus || item?.status) === "PENDING";
   const editing = item?.revision || item;
   const [form, setForm] = useState({
     type: editing?.type ?? "NEWS",
@@ -242,10 +244,12 @@ function PostFormModal({ item, onClose, onSaved }) {
     tags: Array.isArray(editing?.tags) ? editing.tags.join(", ") : "",
     isHighlighted: editing?.isHighlighted ?? false,
   });
-  const [saving, setSaving] = useState(false);
+  const [savingMode, setSavingMode] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [imageError, setImageError] = useState("");
+  const [formError, setFormError] = useState("");
   const [previewMode, setPreviewMode] = useState(false);
+  const saving = Boolean(savingMode);
   const videoCheck = form.type === "VIDEO" ? parseYouTubeUrl(form.videoUrl) : { status: "empty" };
   const handleImage = async (e) => {
     const file = e.target.files?.[0];
@@ -269,33 +273,82 @@ function PostFormModal({ item, onClose, onSaved }) {
   const set = k => e => setForm(p => ({ ...p, [k]: e.target.value }));
   const setBool = k => e => setForm(p => ({ ...p, [k]: e.target.checked }));
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSave = async (mode) => {
     if (uploading || saving) return;
+    setFormError("");
+
+    if (!form.title.trim()) {
+      const msg = "Tiêu đề không được để trống";
+      setFormError(msg);
+      toastErr(msg);
+      setPreviewMode(false);
+      return;
+    }
+    if (!form.content.trim()) {
+      const msg = "Nội dung không được để trống";
+      setFormError(msg);
+      toastErr(msg);
+      setPreviewMode(false);
+      return;
+    }
     if (form.type === "VIDEO" && videoCheck.status === "invalid") {
+      setFormError(videoCheck.error);
       toastErr(videoCheck.error);
       setPreviewMode(false);
       return;
     }
-    setSaving(true);
+
+    setSavingMode(mode);
     try {
       const payload = {
-        ...form,
+        type: form.type,
+        title: form.title.trim(),
+        summary: form.summary,
+        content: form.content.trim(),
+        thumbnail: form.thumbnail,
         videoUrl: form.type === "VIDEO"
           ? (videoCheck.status === "valid" ? videoCheck.canonicalUrl : "")
           : "",
         tags: form.tags.split(",").map(t => t.trim()).filter(Boolean),
+        isHighlighted: form.isHighlighted,
       };
-      if (isEdit) {
+
+      if (mode === "publish" && isSuperAdmin) {
+        if (isEdit) {
+          await api.publishExistingPostNow(item.id, { ...payload, version: item.version });
+          toastOk(isLivePublished ? "Đã cập nhật bài viết đang công khai" : "Đã đăng bài viết lên Mini App");
+        } else {
+          await api.publishPostNow(payload);
+          toastOk("Đã đăng bài viết lên Mini App");
+        }
+      } else if (isEdit) {
         await api.updatePost(item.id, { ...payload, version: item.version });
-        toastOk(item.status === "PUBLISHED" ? "Đã lưu bản sửa; bản đang công khai giữ nguyên đến khi duyệt" : "Đã cập nhật bản nháp");
+        toastOk(
+          isLivePublished
+            ? "Đã lưu bản sửa; bản đang công khai vẫn giữ nguyên cho đến khi cập nhật"
+            : "Đã cập nhật bản nháp",
+        );
       } else {
         await api.createDraft(payload);
         toastOk("Đã lưu nháp");
       }
       onSaved();
-    } catch (err) { toastErr(err.message); }
-    finally { setSaving(false); }
+    } catch (err) {
+      if (err.status === 409) {
+        setFormError(
+          "Bài viết vừa được người khác cập nhật (xung đột phiên bản). Nội dung bạn đang soạn vẫn được giữ lại để đối chiếu — vui lòng mở danh sách ở tab khác hoặc tải lại trước khi lưu.",
+        );
+      } else if (err.code === "NETWORK_ERROR") {
+        setFormError(
+          "Mất kết nối tới máy chủ sau khi gửi yêu cầu. Vui lòng kiểm tra lại danh sách bài viết trước khi thử lại để tránh tạo trùng.",
+        );
+      } else {
+        setFormError(err.message);
+      }
+      toastErr(err.message);
+    } finally {
+      setSavingMode(null);
+    }
   };
 
   return (
@@ -307,19 +360,39 @@ function PostFormModal({ item, onClose, onSaved }) {
             <button
               type="button"
               className={`btn btn-sm ${previewMode ? "btn-primary" : "btn-ghost"}`}
+              disabled={saving}
               onClick={() => setPreviewMode(v => !v)}
             >
               {previewMode ? "Quay lại soạn thảo" : "Xem trước Mini App"}
             </button>
-            <button className="modal-close" disabled={uploading || saving} onClick={onClose}>×</button>
+            <button type="button" className="modal-close" disabled={uploading || saving} onClick={onClose}>×</button>
           </div>
         </div>
-        <form onSubmit={handleSubmit} style={{ display: "contents" }}>
+        <form onSubmit={e => e.preventDefault()} style={{ display: "contents" }}>
           <div className="modal-body">
+            {formError && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: 14,
+                  padding: "10px 14px",
+                  borderRadius: 8,
+                  background: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  color: "#991b1b",
+                  fontSize: 13.5,
+                  lineHeight: 1.5,
+                }}
+              >
+                {formError}
+              </div>
+            )}
             {previewMode ? (
               <div>
                 <p style={{ fontSize: 13, color: "#475569", marginTop: 0, marginBottom: 12 }}>
-                  Bản xem trước mô phỏng hiển thị trên Zalo Mini App. Bản đang soạn chỉ công khai sau khi được duyệt.
+                  {isSuperAdmin
+                    ? "Bản xem trước mô phỏng hiển thị trên Zalo Mini App. Nhấn Đăng bài / Cập nhật bài viết để công khai ngay, hoặc Lưu nháp / Lưu bản sửa để giữ riêng chưa công khai."
+                    : "Bản xem trước mô phỏng hiển thị trên Zalo Mini App. Bản đang soạn chỉ công khai sau khi được duyệt."}
                 </p>
                 <PostMiniAppPreview data={form} />
               </div>
@@ -400,9 +473,32 @@ function PostFormModal({ item, onClose, onSaved }) {
           </div>
           <div className="modal-footer">
             <button type="button" className="btn btn-ghost" disabled={uploading || saving} onClick={onClose}>Hủy</button>
-            <button type="submit" className="btn btn-primary" disabled={saving || uploading || (form.type === "VIDEO" && videoCheck.status === "invalid")}>
-              {saving ? "Đang lưu..." : "Lưu nháp"}
-            </button>
+            {(!isSuperAdmin || !isPendingState) && (
+              <button
+                type="button"
+                className={isSuperAdmin ? "btn btn-secondary" : "btn btn-primary"}
+                disabled={saving || uploading || (form.type === "VIDEO" && videoCheck.status === "invalid")}
+                onClick={() => handleSave("draft")}
+              >
+                {savingMode === "draft"
+                  ? "Đang lưu..."
+                  : isLivePublished
+                    ? "Lưu bản sửa"
+                    : "Lưu nháp"}
+              </button>
+            )}
+            {isSuperAdmin && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={saving || uploading || (form.type === "VIDEO" && videoCheck.status === "invalid")}
+                onClick={() => handleSave("publish")}
+              >
+                {savingMode === "publish"
+                  ? (isLivePublished ? "Đang cập nhật..." : "Đang đăng...")
+                  : (isLivePublished ? "Cập nhật bài viết" : "Đăng bài")}
+              </button>
+            )}
           </div>
         </form>
       </div>
@@ -460,8 +556,10 @@ export default function PostsPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [modal, setModal] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [previewBusy, setPreviewBusy] = useState(false);
 
   const limit = 10;
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const isReviewer = ["SUPER_ADMIN", "REVIEWER"].includes(user?.role);
   const isEditor   = ["SUPER_ADMIN", "EDITOR"].includes(user?.role);
 
@@ -555,12 +653,12 @@ export default function PostsPage() {
                   <td>
                     <div className="table-actions">
                       <button className="btn btn-ghost btn-sm" onClick={() => setModal({ type: "preview", item: p })}>Xem</button>
-                      {isEditor && (user?.role === "SUPER_ADMIN" || (p.revisionAuthorId || p.authorId) === user?.id) && ["DRAFT", "REJECTED"].includes(p.revisionStatus || p.status) && (
+                      {!isSuperAdmin && isEditor && (p.revisionAuthorId || p.authorId) === user?.id && ["DRAFT", "REJECTED"].includes(p.revisionStatus || p.status) && (
                         <button className="btn btn-ghost btn-sm" onClick={() => action(() => api.submitPost(p.id, p.version), "Đã gửi duyệt")}>
                           Gửi duyệt
                         </button>
                       )}
-                      {isReviewer && (p.revisionStatus || p.status) === "PENDING" && <>
+                      {!isSuperAdmin && isReviewer && (p.revisionStatus || p.status) === "PENDING" && <>
                         <button className="btn btn-success btn-sm" onClick={() => action(() => api.publishPost(p.id, p.version), "Đã xuất bản")}>
                           Duyệt
                         </button>
@@ -569,14 +667,14 @@ export default function PostsPage() {
                           Từ chối
                         </button>
                       </>}
-                      {isReviewer && p.status !== "ARCHIVED" && (
-                        <button className="btn btn-danger btn-sm" onClick={() => setModal({ type: "delete", item: p })}>
-                          Xóa
-                        </button>
-                      )}
-                      {isEditor && !["ARCHIVED", "PENDING"].includes(p.revisionStatus || p.status) && (user?.role === "SUPER_ADMIN" || (p.revisionAuthorId || p.authorId) === user?.id) && (
+                      {isEditor && !["ARCHIVED", "PENDING"].includes(p.revisionStatus || p.status) && (isSuperAdmin || (p.revisionAuthorId || p.authorId) === user?.id) && (
                         <button className="btn btn-ghost btn-sm" onClick={() => setModal({ type: "form", item: p })}>
                           Sửa
+                        </button>
+                      )}
+                      {isReviewer && p.status !== "ARCHIVED" && (
+                        <button className="btn btn-danger btn-sm" onClick={() => setModal({ type: "delete", item: p })}>
+                          Gỡ bài
                         </button>
                       )}
                     </div>
@@ -600,13 +698,28 @@ export default function PostsPage() {
       {modal?.type === "preview" && (() => {
         const current = modal.item.revision || modal.item;
         const videoCheck = current.type === "VIDEO" ? parseYouTubeUrl(current.videoUrl) : { status: "empty" };
+        const isPendingLegacy = modal.item.status !== "ARCHIVED" && (modal.item.revisionStatus || modal.item.status) === "PENDING";
+        const handlePendingAction = async (fn, msg) => {
+          if (previewBusy) return;
+          setPreviewBusy(true);
+          try {
+            await fn();
+            toastOk(msg);
+            setModal(null);
+            await load();
+          } catch (err) {
+            toastErr(err.message);
+          } finally {
+            setPreviewBusy(false);
+          }
+        };
         return (
-        <div className="modal-overlay"><div className="modal modal-lg" role="dialog" aria-modal="true" aria-label="Xem nội dung duyệt">
-          <div className="modal-header"><div className="modal-title">Nội dung đang quản lý — phiên bản {modal.item.version}</div><button className="modal-close" onClick={() => setModal(null)}>×</button></div>
+        <div className="modal-overlay" onClick={e => e.target === e.currentTarget && !previewBusy && setModal(null)}><div className="modal modal-lg" role="dialog" aria-modal="true" aria-label="Xem nội dung bài viết">
+          <div className="modal-header"><div className="modal-title">Nội dung đang quản lý — phiên bản {modal.item.version}</div><button className="modal-close" disabled={previewBusy} onClick={() => setModal(null)}>×</button></div>
           <div className="modal-body">
             {modal.item.revision && (
               <p style={{ marginTop: 0, padding: "8px 12px", borderRadius: 8, background: "#fefce8", border: "1px solid #fde047", color: "#854d0e", fontSize: 13 }}>
-                Bản sửa bên dưới chưa thay thế nội dung đang công khai cho đến khi được duyệt.
+                Bản sửa bên dưới chưa thay thế nội dung đang công khai cho đến khi được cập nhật.
               </p>
             )}
             <p style={{ fontSize: 13, color: "#475569", marginTop: 0 }}>
@@ -624,27 +737,59 @@ export default function PostsPage() {
               </details>
             )}
           </div>
-          <div className="modal-footer"><button className="btn btn-ghost" onClick={() => setModal(null)}>Đóng</button></div>
+          <div className="modal-footer">
+            {isSuperAdmin && isPendingLegacy && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={previewBusy}
+                  onClick={() =>
+                    handlePendingAction(
+                      () => api.returnPostToDraft(modal.item.id, modal.item.version),
+                      "Đã đưa bài chờ duyệt về nháp — bạn có thể mở Sửa ngay",
+                    )
+                  }
+                >
+                  {previewBusy ? "Đang xử lý..." : "Đưa về nháp để sửa"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={previewBusy}
+                  onClick={() =>
+                    handlePendingAction(
+                      () => api.publishExistingPostNow(modal.item.id, { version: modal.item.version }),
+                      modal.item.status === "PUBLISHED" ? "Đã cập nhật bài viết đang công khai" : "Đã đăng bài viết lên Mini App",
+                    )
+                  }
+                >
+                  {previewBusy ? "Đang xử lý..." : (modal.item.status === "PUBLISHED" ? "Cập nhật bài viết" : "Đăng bài")}
+                </button>
+              </>
+            )}
+            <button type="button" className="btn btn-ghost" disabled={previewBusy} onClick={() => setModal(null)}>Đóng</button>
+          </div>
         </div></div>
         );
       })()}
       {modal?.type === "delete" && (
         <div className="modal-overlay">
           <div className="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="delete-post-title">
-            <div className="modal-header"><div className="modal-title" id="delete-post-title">Xóa bài viết?</div></div>
+            <div className="modal-header"><div className="modal-title" id="delete-post-title">Gỡ bài viết?</div></div>
             <div className="modal-body">
               <p><strong>{modal.item.title}</strong></p>
               <p>Bài sẽ được gỡ khỏi Mini App khi tải lại dữ liệu và chuyển vào mục Lưu trữ. Nội dung vẫn được giữ lại.</p>
             </div>
             <div className="modal-footer">
               <button className="btn btn-ghost" disabled={deleting} onClick={() => setModal(null)}>Hủy</button>
-              <button className="btn btn-danger" disabled={deleting} onClick={removePost}>{deleting ? "Đang xóa..." : "Xác nhận xóa"}</button>
+              <button className="btn btn-danger" disabled={deleting} onClick={removePost}>{deleting ? "Đang gỡ..." : "Xác nhận gỡ bài"}</button>
             </div>
           </div>
         </div>
       )}
       {modal?.type === "form" && (
-        <PostFormModal item={modal.item} onClose={() => setModal(null)} onSaved={() => { setModal(null); load(); }} />
+        <PostFormModal item={modal.item} isSuperAdmin={isSuperAdmin} onClose={() => setModal(null)} onSaved={() => { setModal(null); load(); }} />
       )}
       {modal?.type === "reject" && (
         <RejectModal item={modal.item} onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />
