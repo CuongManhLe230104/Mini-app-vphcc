@@ -43,6 +43,30 @@ export class ContentController {
     return this.contentService.createDraft(dto, user.id);
   }
 
+  /** Admin: Tạo và đăng bài trực tiếp */
+  @Post('admin/publish-now')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(AdminRole.SUPER_ADMIN)
+  async publishNowNew(@Body() dto: CreatePostDto, @CurrentUser() user: any) {
+    return this.contentService.publishNowNew(dto, user.id, user.role);
+  }
+
+  /** Admin: Đăng hoặc cập nhật trực tiếp bài viết có sẵn */
+  @Post('admin/:id/publish-now')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(AdminRole.SUPER_ADMIN)
+  async publishNowExisting(@Param('id') id: string, @Body() dto: UpdatePostDto, @CurrentUser() user: any) {
+    return this.contentService.publishNowExisting(id, dto, user.id, user.role);
+  }
+
+  /** Admin: Đưa bài chờ duyệt cũ về nháp để chỉnh sửa */
+  @Post('admin/:id/return-to-draft')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(AdminRole.SUPER_ADMIN)
+  async returnToDraft(@Param('id') id: string, @Body() dto: PostVersionDto, @CurrentUser() user: any) {
+    return this.contentService.returnPendingToDraft(id, user.id, user.role, dto.version);
+  }
+
   @Patch('admin/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(AdminRole.SUPER_ADMIN, AdminRole.EDITOR)
